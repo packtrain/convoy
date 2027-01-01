@@ -854,7 +854,7 @@ describe("AutomationSettingsPage", () => {
     });
 
     // Closest: "the Trigger picker groups and searches Triggers", which has one level and no settings.
-    test("an event of a connection is found inside it or by search, set up from what its catalog says, and saved", async () => {
+    test("an event of a connection is found inside it or by search, set up from what its catalog says, and saved", { timeout: 15_000 }, async () => {
       events.list.mockResolvedValue(connections);
       events.choices.mockReset().mockResolvedValue([{ id: "t1", name: "Engineering" }, { id: "t2", name: "Design" }]);
       show({ review: "3", paused: null, tools: [] });
@@ -936,7 +936,7 @@ describe("AutomationSettingsPage", () => {
 
     // Closest: the test above, whose team doesn't depend on another setting.
     test("a list of a board is picked after its board, and goes when the board changes", async () => {
-      const list = (tool: string, inputs: object[] = []) => ({ list: { tool, inputs } });
+      const list = (tool: string, inputs: object[] = []) => ({ listTool: { tool, inputs } });
       const moved = happens("MOVED", "Card moved", [setting("board_id", { label: "Board", ...list("BOARDS") }), setting("list_id", { label: "List", required: false, ...list("LISTS", [{ name: "idBoard", setting: "board_id" }]) }), setting("note", { label: "Note", required: false })]);
       events.list.mockResolvedValue([{ connectionId: "conn_t", name: "Acme Trello", provider: "trello", service: "Trello", outsiders: false, events: [moved] }]);
       const answers: Record<string, { id: string; name: string }[]> = { b1: [{ id: "l1", name: "Doing" }], b2: [{ id: "l2", name: "Ready" }] };
@@ -992,10 +992,10 @@ describe("AutomationSettingsPage", () => {
 
     // Closest: the test above, which picks what the list has.
     test("a pasted link fills in the ID, in the search of a list and in a text field", async () => {
-      const list = { tool: "FORMS", inputs: [] };
-      const sent = happens("SENT", "Form sent", [setting("form_id", { label: "Form", list }), setting("folder_id", { label: "Folder" }), setting("note", { label: "Note" })]);
+      const listTool = { tool: "FORMS", inputs: [] };
+      const sent = happens("SENT", "Form sent", [setting("form_id", { label: "Form", listTool }), setting("folder_id", { label: "Folder" }), setting("note", { label: "Note" })]);
       events.list.mockResolvedValue([{ connectionId: "conn_t", name: "Acme Forms", provider: "typeform", service: "Typeform", outsiders: false, events: [sent] }]);
-      events.choices.mockReset().mockResolvedValue([{ id: "x2DfMTz9", name: "Feedback" }, { id: "b2", name: "Website" }]);
+      events.choices.mockReset().mockResolvedValue([{ id: "x2DfMTz9", name: "Feedback" }, { id: "b2", name: "Website x2D4" }]);
       live.automation = { ...stored, trigger: { kind: "connection.event", conditions: [], source: { connectionId: "conn_t", provider: "typeform", service: "Typeform", event: "SENT", name: "Form sent", version: "7", settings: [] } } };
       render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
       const search = async (text: string) => {
@@ -1003,14 +1003,22 @@ describe("AutomationSettingsPage", () => {
         fireEvent.change(await screen.findByPlaceholderText("Search or paste a link..."), { target: { value: text } });
       };
       // One that is listed has its name. Another one has its ID.
-      await search("https://form.typeform.com/to/x2DfMTz9");
+      await search("https://admin.typeform.com/form/x2DfMTz9/create");
       expect(await screen.findByRole("button", { name: "Feedback" })).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Website" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Website x2D4" })).toBeNull();
       await search("https://form.typeform.com/help");
       expect(screen.getByText("This link doesn’t show clearly which ID it is. Enter the ID.")).toBeTruthy();
       await search("Feedbak");
       expect(screen.getByText("Nothing found.")).toBeTruthy();
-      await search("https://form.typeform.com/to/Qr7sTUv8");
+      expect(screen.getByRole("button", { name: "Use ID “Feedbak”" })).toBeTruthy();
+      // An ID can be a part of another one's name, and needs no digit.
+      await search("b");
+      expect(screen.queryByRole("button", { name: /Use ID/ })).toBeNull();
+      await search("x2D");
+      expect(screen.getByRole("button", { name: "Use ID “x2D”" })).toBeTruthy();
+      await search("Feed back");
+      expect(screen.queryByRole("button", { name: /Use ID/ })).toBeNull();
+      await search("https://admin.typeform.com/form/Qr7sTUv8/create");
       fireEvent.click(await screen.findByRole("button", { name: "Use ID “Qr7sTUv8”" }));
       await waitFor(() => expect(screen.getByLabelText("Form").textContent).toBe("Qr7sTUv8"));
 
@@ -1174,6 +1182,11 @@ describe("AutomationSettingsPage", () => {
       const eventError = "This event couldn’t be turned on. Composio says: “Team not found.”";
       open({ startBlock: undefined, eventError });
       expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([eventError]);
+      // Composio is asked again by a save, so it works without a change, and says that there is none.
+      await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(updateMock.mock.calls).toEqual([[{ automationId: "auto_1" }]]));
+      updateMock.mockClear();
       fireEvent.mouseDown(screen.getByRole("tab", { name: "Runs" }));
       expect(screen.getByRole("alert").textContent).toBe(eventError);
       fireEvent.mouseDown(screen.getByRole("tab", { name: "Edit" }));

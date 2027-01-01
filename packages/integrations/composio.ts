@@ -10,8 +10,8 @@ import {
   type CatalogTool,
   type SignInPlan,
 } from "./catalog.ts";
-import { findList, listsIds, readRows, type SettingList } from "./event-choices.ts";
-import { delivered, eventChoice, inner, isIdName, toCatalogEvent, toSchema, typeOf, type CatalogEvent, type EventSettings } from "./events.ts";
+import { findList, listsIds, parentsOf, readRows, type SettingList } from "./event-choices.ts";
+import { delivered, eventChoice, exactNumber, inner, isIdName, readExact, toCatalogEvent, toSchema, typeOf, type CatalogEvent, type EventSetting, type EventSettings } from "./events.ts";
 import {
   fields,
   GatewayError,
@@ -36,8 +36,8 @@ import { sentry, type SentryIssue } from "./sentry.ts";
 
 const API = "https://backend.composio.dev/api/v3.1";
 const TIMEOUT_MS = 30_000;
-/** For one page of a list. */
 const longestReason = 300;
+/** For one page of a list. */
 const MAX_ANSWER = 16_000_000;
 /** For what a tool answers. Agents get far less of it. */
 const MAX_RESULT = 2_000_000;
@@ -91,7 +91,7 @@ async function readText(response: Response, max: number): Promise<string> {
 async function whyRefused(response: Response): Promise<string | null> {
   try {
     const { message } = fields(fields(JSON.parse(await readText(response, 100_000))).error);
-    const line = text(message).replace(/\s+/g, " ").trim();
+    const line = text(message).replace(/[\s\p{C}]+/gu, " ").trim();
     return (line.length > longestReason ? `${line.slice(0, longestReason - 1)}…` : line) || null;
   } catch {
     return null;
@@ -115,7 +115,7 @@ export function composio(key: string, request: typeof fetch = fetch) {
     method: "GET" | "POST" | "DELETE",
     path: string,
     body?: unknown,
-    { missing = "rejected", odd = "rejected", max = MAX_ANSWER }: { missing?: GatewayFailure; odd?: GatewayFailure; max?: number } = {}
+    { missing = "rejected", odd = "rejected", max = MAX_ANSWER, read = JSON.parse }: { missing?: GatewayFailure; odd?: GatewayFailure; max?: number; read?: (json: string) => unknown } = {}
   ): Promise<Fields> {
     let response: Response;
     let answer: unknown;
@@ -127,7 +127,7 @@ export function composio(key: string, request: typeof fetch = fetch) {
         redirect: "error",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-      answer = response.ok ? JSON.parse(await readText(response, max)) : null;
+      answer = response.ok ? read(await readText(response, max)) : null;
     } catch (error) {
       if (error instanceof GatewayError) throw error;
       throw new GatewayError("uncertain", "The gateway did not answer");
@@ -164,7 +164,7 @@ export function composio(key: string, request: typeof fetch = fetch) {
     return text(fields(created.auth_config).id);
   }
 
-  function tool({ version }: { version: string }, { accountId, userId }: GatewayBinding, max = MAX_RESULT): GatewayTool {
+  function tool({ version }: { version: string }, { accountId, userId }: GatewayBinding, { max = MAX_RESULT, read }: { max?: number; read?: (json: string) => unknown } = {}): GatewayTool {
     return async (slug, input) => {
       const body = {
         ...(accountId === undefined ? {} : { connected_account_id: accountId }),
@@ -172,7 +172,7 @@ export function composio(key: string, request: typeof fetch = fetch) {
         version,
         arguments: input,
       };
-      const result = await call("POST", `/tools/execute/${encodeURIComponent(slug)}`, body, { max, odd: "uncertain" });
+      const result = await call("POST", `/tools/execute/${encodeURIComponent(slug)}`, body, { max, read, odd: "uncertain" });
       if (result.successful === true) return { data: result.data };
       if (result.successful === false) return { error: result.error, unclear: brokeOff(result.data) };
       throw new GatewayError("uncertain", "The gateway didn't say if the tool ran");
@@ -338,33 +338,53 @@ export function composio(key: string, request: typeof fetch = fetch) {
       await call("DELETE", `/connected_accounts/${encodeURIComponent(accountId)}?revoke_on_delete=true`);
     },
 
-    /** What can happen in a service and Convoy can offer. Composio describes them with the newest version. The service's tools are read only for settings that take an ID. */
-    async events(service: Pick<CatalogService, "slug" | "name">): Promise<CatalogEvent[]> {
-      const found = (await pages("/triggers_types", { toolkit_slugs: service.slug, limit: "200" }, (row) => toCatalogEvent(row, service))).filter((event) => event !== null);
-      const isOpen = ({ name, kind, many, listed }: CatalogEvent["settings"][number]) => !listed && !many && isIdName(name) && ["text", "number", "integer"].includes(kind);
-      if (!found.some(({ settings }) => settings.some(isOpen))) return found;
-      const tools = await pages("/tools", { toolkit_slug: service.slug, limit: "200" }, (row) => ({ ...toCatalogTool(row), listsIds: listsIds(row.output_parameters) }));
-      return found.map((event) => ({
-        ...event,
-        settings: event.settings.map((setting) => {
-          const list = isOpen(setting) ? findList(service.slug, setting, event.settings, tools) : null;
-          return list ? { ...setting, list } : setting;
-        }),
-      }));
+    /**
+     * What can happen in a service and Convoy can offer. Composio describes them with the newest version. The service's tools are read only for settings that
+     * take an ID. `isWhole` is false when that failed, which only leaves such an ID to be typed.
+     */
+    async events(service: Pick<CatalogService, "slug" | "name">): Promise<{ events: CatalogEvent[]; isWhole: boolean }> {
+      const events = (await pages("/triggers_types", { toolkit_slugs: service.slug, limit: "200" }, (row) => toCatalogEvent(row, service))).filter((event) => event !== null);
+      const isOpen = ({ name, kind, many, listed }: EventSetting) => !listed && !many && isIdName(name) && ["text", "number", "integer"].includes(kind);
+      if (!events.some(({ settings }) => settings.some(isOpen))) return { events, isWhole: true };
+      const tools = await pages("/tools", { toolkit_slug: service.slug, limit: "200" }, (row) => ({ ...toCatalogTool(row), listsIds: listsIds(row.output_parameters) })).catch((error: unknown) => {
+        if (error instanceof GatewayError && error.reason !== "credential") return null;
+        throw error;
+      });
+      if (!tools) return { events, isWhole: false };
+      const withTools = (settings: EventSetting[]) => {
+        const found = new Map(settings.filter(isOpen).map((setting) => [setting.name, findList(service.slug, setting, settings, tools)]));
+        const parents = (name: string) => parentsOf(found.get(name));
+        return settings.map((setting) => {
+          const listTool = found.get(setting.name);
+          // One step of choosing first is clear. Two that wait for each other could never be filled in.
+          return listTool && !parents(setting.name).some((parent) => parents(parent).length > 0) ? { ...setting, listTool } : setting;
+        });
+      };
+      return { events: events.map((event) => ({ ...event, settings: withTools(event.settings) })), isWhole: true };
     },
 
     /** What a setting can be, read with the tool that `findList` found. Null when the event's `settings` lack one that the tool needs. */
-    async listed(service: string, { tool: slug, inputs }: SettingList, binding: GatewayBinding, settings: EventSettings): Promise<Resource[] | null> {
-      const values = inputs.map(({ name, value, setting }) => ({ name, value: setting === undefined ? value : settings[setting] }));
+    async listWith(service: string, { tool: slug, inputs }: SettingList, binding: GatewayBinding, setting: string, settings: EventSettings): Promise<Resource[] | null> {
+      const values = inputs.map(({ name, value, setting: parent }) => ({ name, parent, value: parent === undefined ? value : settings[parent] }));
       if (values.some(({ value }) => value === undefined || String(value).trim() === "")) return null;
       const { version, input: schema } = await this.runnable(slug, (await current(service)).version);
+      const refused = () => new GatewayError("rejected", "The service refused to list the values");
       // One service takes a board's ID as a number here and as a text there.
       const isNumber = (name: string) => ["integer", "number"].includes(String(typeOf(toSchema(inner(schema.properties)[name]))));
-      const input = Object.fromEntries(values.map(({ name, value }) => [name, isNumber(name) ? Number(value) : String(value)]));
+      const toInput = (items: typeof values) => Object.fromEntries(items.map(({ name, value }) => {
+        const number = isNumber(name) ? exactNumber(String(value)) : undefined;
+        if (number === null) throw refused();
+        return [name, number === undefined ? String(value) : Number(number)];
+      }));
       // Services send much more about each board than its name, and only that is kept.
-      const answer = await tool({ version }, binding, MAX_ANSWER)(slug, input);
-      const rows = "error" in answer ? null : readRows(parsed(answer.data));
-      if (!rows) throw new GatewayError("rejected", "The service refused to list the values");
+      const ask = async (items: typeof values) => {
+        const answer = await tool({ version }, binding, { max: MAX_ANSWER, read: readExact })(slug, toInput(items));
+        return "error" in answer ? null : readRows(typeof answer.data === "string" ? readExact(answer.data) : answer.data, setting);
+      };
+      // The size of a page is a guess where the tool doesn't say how large it can be.
+      const isSize = ({ parent, value }: (typeof values)[number]) => parent === undefined && typeof value === "number";
+      const rows = (await ask(values)) ?? (values.some(isSize) ? await ask(values.filter((item) => !isSize(item))) : null);
+      if (!rows) throw refused();
       return rows;
     },
 

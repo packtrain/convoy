@@ -20,7 +20,7 @@ export type EventSetting = {
   /** Its values can be read from the service. */
   listed: boolean;
   /** Its values can probably be read too, with a tool found by its name. Otherwise its ID is typed. */
-  list?: SettingList;
+  listTool?: SettingList;
 };
 
 /**
@@ -108,7 +108,7 @@ export function toCatalogEvent(row: Fields, service: { slug: string; name: strin
   for (const [name, value] of Object.entries(fields(config.properties ?? {}))) {
     const schema = fields(value);
     if (schema.deprecated === true) continue;
-    if (schema.type === "string" && secret.test(name)) return null;
+    if ([schema, inner(schema.items)].some(({ type }) => type === "string") && secret.test(name)) return null;
     const setting = toSetting(service.slug, name, schema, required.includes(name));
     if (setting) settings.push(setting);
     else if (required.includes(name)) return null;
@@ -142,39 +142,54 @@ export const idWords = new Set(["id", "gid", "uri"]);
 export const nounOf = (name: string) => keyWords(name).filter((word) => !idWords.has(word));
 /** Whether a setting takes an ID, by its name. */
 export const isIdName = (name: string) => keyWords(name).some((word) => idWords.has(word)) && nounOf(name).length > 0;
-/** What an ID looks like next to the words in a link. */
-const looksLikeId = (part: string) => /^(\d{4,}|[\w:@.-]{20,}|(?=.*\d)(?=.*[A-Z])\w{6,})$/.test(part);
+/** Whether a link to the thing can stand for its ID. A setting that takes a URI takes the link as it is. */
+export const takesLink = (name: string) => isIdName(name) && !keyWords(name).includes("uri");
+/** "roadmap-for-q4-2026", but no UUID. */
+const isSlug = (part: string) => /^[a-z0-9]+(-[a-z0-9]+)+$/.test(part) && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(part);
+/** What an ID looks like in a link. A short number counts only after its word. */
+const looksLikeId = (part: string) => /^(\d{4,}|(?=.*\d)[\w:@.-]{20,}|(?=.*\d)(?=.*[A-Z])\w{6,})$/.test(part) && !isSlug(part);
+/** The short words in links that mean one thing only, and what follows them. Others, such as "c" or "j", mean several. */
+const shortWords: Record<string, { noun: string; id: RegExp }> = { b: { noun: "board", id: /^\w{8}$/ }, li: { noun: "list", id: /^\d+$/ } };
 /** Some services put the thing's name before its ID: "work-6Jf8VQXxpwv56VQ7". */
 const withoutName = (part: string) => part.replace(/^(?:[a-z][a-z0-9]*-)+(?=[A-Za-z0-9]{10,}$)(?=.*\d)(?=.*[A-Z])/, "");
 
-/** The path of a link in parts, and what follows its "?". Null when the text is no link. */
-function toLink(text: string) {
-  if (!/^https?:\/\//i.test(text.trim())) return null;
+function decoded(part: string) {
   try {
-    const { pathname, searchParams } = new URL(text.trim());
-    return { parts: pathname.split("/").filter(Boolean).map((part) => withoutName(decodeURIComponent(part))), query: [...searchParams] };
+    return decodeURIComponent(part);
   } catch {
-    return null;
+    return part;
   }
 }
 
+/** The path of a link in parts, and what follows its "?". Null when the text is no link. */
+function toLink(text: string) {
+  if (!/^https?:\/\//i.test(text.trim()) || !URL.canParse(text.trim())) return null;
+  const { pathname, searchParams } = new URL(text.trim());
+  // Google puts "/u/1" and "/d" between the word and the ID.
+  const path = pathname.replace(/\/u\/\d+(?=\/)/, "").replace(/\/d(?=\/)/, "");
+  return { parts: path.split("/").filter(Boolean).map((part) => withoutName(decoded(part))), query: [...searchParams] };
+}
+
 /**
- * The ID that a link has for a setting (docs/specs/connectors.md#the-values-of-a-setting). Null when several could be it, or none.
- * Undefined when the text is no link, or when the setting doesn't take an ID or takes a link itself.
+ * The ID that a link has for a setting: the one right after the word for it (docs/specs/connectors.md#the-values-of-a-setting). Null when there is none,
+ * or several: an ID without its word can be another thing's. Undefined when the text is no link, or the setting takes none.
  */
 export function idInLink(name: string, text: string): string | null | undefined {
-  const link = isIdName(name) && !keyWords(name).includes("uri") ? toLink(text) : null;
+  const link = takesLink(name) ? toLink(text) : null;
   if (!link) return undefined;
   const { parts, query } = link;
   const noun = nounOf(name).at(-1)!;
-  const isNoun = (part: string) => [noun, `${noun}s`, nounOf(name).join("")].includes(part.toLowerCase());
-  // In "channels/123456/987654" the word doesn't say which one is the channel.
-  const named = parts.filter((part, index) => index > 0 && isNoun(parts[index - 1]) && /\d/.test(part) && !looksLikeId(parts[index + 1] ?? ""));
-  const asked = query.filter(([key]) => [noun, `${noun}_id`, "id"].includes(joined(key)) || (key.length > 3 && noun.endsWith(key))).map(([, value]) => value);
-  // After another word it's the ID of something else: a file's for a folder.
-  const other = parts.filter((part, index) => looksLikeId(part) && (isNoun(parts[index - 1] ?? noun) || !/^[a-z]{3,}$/i.test(parts[index - 1])));
-  const found = [named, asked, other].find((ids) => ids.length > 0) ?? [];
-  return found.length === 1 ? found[0] : null;
+  const isNoun = (part = "") => [noun, `${noun}s`, nounOf(name).join("")].includes(part.toLowerCase());
+  const isNamedId = (part: string) => /^\d+$/.test(part) || looksLikeId(part);
+  const inPath = parts.filter((part, index) => {
+    const before = parts[index - 1] ?? "";
+    const short = own(shortWords, before);
+    // In "channels/123456/987654" the word doesn't say which one is the channel.
+    return short ? short.noun === noun && short.id.test(part) : isNoun(before) && isNamedId(part) && !looksLikeId(parts[index + 1] ?? "");
+  });
+  const isAsked = (key: string) => [noun, `${noun}_id`].includes(joined(key)) || (joined(key) === "id" && isNoun(parts.at(-1))) || (key.length > 3 && noun.endsWith(key));
+  const found = new Set([...inPath, ...query.filter(([key, value]) => isAsked(key) && isNamedId(value)).map(([, value]) => value)]);
+  return found.size === 1 ? [...found][0] : null;
 }
 
 /** What services call the name of something, the best one first. */
@@ -302,8 +317,10 @@ type Reviver = (key: string, value: unknown, context: { source: string }) => unk
 /** `JSON.parse`, but a number that JavaScript would round is what `keep` makes of its digits. */
 const parse = (json: string, keep: (digits: string) => unknown): unknown =>
   JSON.parse(json, ((_, value, { source }) => (typeof value === "number" && exactNumber(source) === null ? keep(source) : value)) as Reviver as (key: string, value: unknown) => unknown);
-/** An event's data to read. A number with too many digits is a text. */
-export const readData = (json: string): Fields => fields(parse(json, (digits) => digits));
+/** Any JSON to read. A number with too many digits is a text. */
+export const readExact = (json: string) => parse(json, (digits) => digits);
+/** An event's data to read, by `readExact`. */
+export const readData = (json: string): Fields => fields(readExact(json));
 /** An event's data to write again with `JSON.stringify`, which gives each number the digits it had. */
 export const rawData = (json: string): Fields => fields(parse(json, (JSON as typeof JSON & { rawJSON(digits: string): unknown }).rawJSON));
 
@@ -347,6 +364,7 @@ export function checkSettings(event: Pick<CatalogEvent, "settings">, given: Reco
     const linked = typeof typed === "string" ? idInLink(name, typed) : undefined;
     if (linked === null) return { problem: `${label} needs its ID. This link doesn’t show clearly which one that is.` };
     const value = linked ?? typed;
+    if (typeof value === "object") return { problem: `${label} has to be one value` };
     if (value === undefined || value === "") {
       if (required) return { problem: `${label} is required` };
       continue;
@@ -355,7 +373,7 @@ export function checkSettings(event: Pick<CatalogEvent, "settings">, given: Reco
       if (typeof value !== "boolean" && value !== "true" && value !== "false") return { problem: `${label} has to be true or false` };
       settings[name] = value === true || value === "true";
     } else if (kind === "number" || kind === "integer") {
-      const number = Number(value);
+      const number = Number(exactNumber(String(value)) ?? NaN);
       if (!Number.isFinite(number) || (kind === "integer" && !Number.isSafeInteger(number))) return { problem: `${label} has to be a ${kind === "integer" ? "whole " : ""}number` };
       settings[name] = number;
     } else {

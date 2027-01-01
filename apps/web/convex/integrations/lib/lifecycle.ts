@@ -5,7 +5,7 @@ import type { MutationCtx } from "../../_generated/server";
 import { connectionAutomationRequests, deleteAutomationRequest } from "./connectorAutomationRequestsRepo";
 import { connectionAutomationTools, deleteAutomationTool } from "./connectorAutomationToolsRepo";
 import { isEventOperation } from "../../lib/contracts/integrations";
-import { deleteEventChoices, firstEventSource } from "./connectorEventsRepo";
+import { firstEventSource, purgeChoicesBatch } from "./connectorEventsRepo";
 import { deleteConnection, getConnection, updateConnection } from "./connectorConnectionsRepo";
 import { deleteConnectorSetup } from "./connectorSetupsRepo";
 import { connectionGrants, deleteGrant } from "./connectorThreadGrantsRepo";
@@ -83,8 +83,8 @@ export async function syncEvents(ctx: MutationCtx, projectId: Id<"projects">, re
 export async function removeConnection(ctx: MutationCtx, row: Doc<"connectorConnections">) {
   await deleteConnection(ctx, row._id);
   await endPermissions(ctx, row, { gone: true });
-  if (await firstEventSource(ctx, row._id)) await ctx.scheduler.runAfter(0, internal.integrations.events.purgeConnection, { connectionId: row._id });
-  await deleteEventChoices(ctx, row._id);
+  const isLeft = await purgeChoicesBatch(ctx, row._id);
+  if (isLeft || (await firstEventSource(ctx, row._id))) await ctx.scheduler.runAfter(0, internal.integrations.events.purgeConnection, { connectionId: row._id });
   if (row.route) await revoke(ctx, row.route);
 }
 

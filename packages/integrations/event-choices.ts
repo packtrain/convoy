@@ -8,6 +8,8 @@ import type { Resource } from "./index.ts";
 
 /** The tool, and what it takes: a fixed `value`, or what was chosen for another `setting`. */
 export type SettingList = { tool: string; inputs: { name: string; value?: string | number; setting?: string }[] };
+/** The settings that have to be chosen first. */
+export const parentsOf = (list?: SettingList | null) => (list?.inputs ?? []).flatMap(({ setting }) => setting ?? []);
 type ListTool = Pick<CatalogTool, "slug" | "description" | "effect" | "paid" | "deprecated" | "input"> & { listsIds: boolean };
 
 const isId = (key: string) => idWords.has(joined(key));
@@ -20,13 +22,14 @@ const plural = (word: string) => (/[^aeiou]y$/.test(word) ? `${word.slice(0, -1)
 const pageSize = /^(limit|count|size|top|first|page_size|per_page|max_results)$/;
 const largestPage = 250;
 
-/** The words without each run of them that spells `wanted`, such as "task lists" for "tasklists". Null when there is none. */
-function without(words: string[], wanted: string): string[] | null {
+/** The words before, between and `after` each run of them that spells `wanted`, such as "task lists" for "tasklists". Null when there is none. */
+function without(words: string[], wanted: string): { rest: string[]; after: string[] } | null {
   for (let start = 0; start < words.length; start++)
     for (let end = start + 1; end <= Math.min(words.length, start + 3); end++)
       if (words.slice(start, end).join("") === wanted) {
-        const rest = words.toSpliced(start, end - start);
-        return without(rest, wanted) ?? rest;
+        const after = words.slice(end);
+        const next = without(after, wanted) ?? { rest: after, after };
+        return { rest: [...words.slice(0, start), ...next.rest], after: next.after };
       }
   return null;
 }
@@ -77,8 +80,8 @@ export function findList(service: string, { name }: Pick<EventSetting, "name">, 
     if (tool.effect !== "read" || tool.paid || tool.deprecated || !tool.listsIds || /\bone (is )?required\b/i.test(tool.description)) return [];
     const words = keyWords(tool.slug).slice(own.length);
     const exact = without(words, plural(noun.join("")));
-    const rest = exact ?? without(words, plural(noun.at(-1)!));
-    if (!rest || words.some(isOther)) return [];
+    const named = exact ?? without(words, plural(noun.at(-1)!));
+    if (!named || words.some(isOther)) return [];
     const properties = inner(tool.input.properties);
     const inputs: SettingList["inputs"] = [];
     for (const input of Array.isArray(tool.input.required) ? tool.input.required.map(String) : []) {
@@ -90,11 +93,13 @@ export function findList(service: string, { name }: Pick<EventSetting, "name">, 
       else return [];
     }
     const said = new Set(inputs.flatMap((input) => nounOf(input.name)).flatMap((word) => [word, plural(word)]));
-    const extra = rest.filter((word) => !filler.has(word) && !said.has(word) && !own.includes(word)).length;
+    const extra = (words: string[]) => words.filter((word) => !filler.has(word) && !said.has(word) && !own.includes(word)).length;
     const given = inputs.filter(({ setting }) => setting).length;
-    return extra > 1 ? [] : [{ list: { tool: tool.slug, inputs: [...inputs, ...toPageSize(properties)] }, rank: [-given, extra, exact ? 0 : 1, rest.length, tool.slug.length] }];
+    // "Shared drives" are drives. "Users settings" are no users.
+    if (extra(named.rest) > 1 || extra(named.after) > 0) return [];
+    return [{ list: { tool: tool.slug, inputs: [...inputs, ...toPageSize(properties)] }, rank: [-given, extra(named.rest), exact ? 0 : 1, named.rest.length, tool.slug.length] }];
   });
-  found.sort((a, b) => a.rank.map((value, index) => value - b.rank[index]).find((difference) => difference !== 0) ?? 0);
+  found.sort((a, b) => a.rank.map((value, index) => value - b.rank[index]).find((difference) => difference !== 0) ?? (a.list.tool < b.list.tool ? -1 : 1));
   return found[0]?.list ?? null;
 }
 
@@ -112,22 +117,43 @@ function toName(row: Fields): string | null {
 
 /** Monday's groups are in `raw_response.data.boards[].groups[]`. */
 const deepest = 8;
+/** A key that says only that a list follows, and not of what. */
+const container = /^(|items?|data|values?|results?|rows|records|entries|nodes|edges|list|content|response(_data)?)$/;
 
-/** The things in an answer, by the first list of them that have IDs, without those that are closed or deleted. Null when it has no list at all. */
-export function readRows(answer: unknown): Resource[] | null {
-  let level = [answer];
-  let isEmpty = false;
+/**
+ * The things in an answer that a setting can be, without those that are closed or deleted. They are in the list that the setting's name says, or else in the
+ * only one outside another list's rows. Null when that isn't clear, so nobody gets a real name of the wrong thing.
+ */
+export function readRows(answer: unknown, setting: string): Resource[] | null {
+  const noun = nounOf(setting);
+  const isNamed = (key: string) => keyWords(key).join("") === plural(noun.join("")) || keyWords(key).at(-1) === plural(noun.at(-1)!);
+  const idKeys = [...keyWords(setting).filter((word) => idWords.has(word)), ...idWords];
+  const idOf = (row: Fields) => idKeys.flatMap((word) => Object.keys(row).filter((key) => joined(key) === word)).map((key) => plainText(row[key])).find((id) => id !== null) ?? null;
+  const hasIds = (list: unknown[]) => list.some((row) => idOf(inner(row)) !== null);
+  const toRows = (list: unknown[]) => {
+    const open = list.map(inner).filter((row) => !Object.entries(row).some(([key, value]) => isOver(key) && value === true));
+    const rows = open.flatMap((row) => {
+      const id = idOf(row);
+      return id === null || id.length > 500 ? [] : [[id, { id, name: (toName(row) ?? id).slice(0, 200) }] as const];
+    });
+    return [...new Map(rows).values()].slice(0, largestPage);
+  };
+  let level = [{ key: "", value: answer, inList: false, inRows: false }];
+  const others: { key: string; value: unknown[] }[] = [];
   for (let depth = 0; depth < deepest; depth++) {
-    for (const value of level) {
-      if (!Array.isArray(value)) continue;
-      const rows = value.map(inner).flatMap((row) => {
-        const id = plainText(row[Object.keys(row).find(isId) ?? ""]);
-        return id === null ? [] : [{ row, id }];
-      });
-      if (rows.length > 0) return rows.filter(({ row }) => !Object.entries(row).some(([key, value]) => isOver(key) && value === true)).map(({ row, id }) => ({ id, name: (toName(row) ?? id).slice(0, 200) }));
-      isEmpty ||= value.length === 0;
-    }
-    level = level.flatMap((value) => (Array.isArray(value) ? value : Object.values(inner(value)))).filter((value) => typeof value === "object" && value !== null);
+    const lists = level.flatMap(({ value, ...item }) => (Array.isArray(value) ? [{ ...item, value: value as unknown[] }] : []));
+    const named = lists.filter(({ key, value }) => key !== "" && isNamed(key) && (value.length === 0 || hasIds(value)));
+    if (named.length > 0) return toRows(named.flatMap(({ value }) => value));
+    others.push(...lists.filter(({ value, inList, inRows }) => !inRows && (value.length === 0 ? !inList : hasIds(value))));
+    level = level.flatMap(({ key, value, inList, inRows }) => {
+      if (!Array.isArray(value)) return Object.entries(inner(value)).map(([name, item]) => ({ key: name, value: item, inList, inRows }));
+      // Under "value" the rows are what was asked for. Under "boards" the groups may still come.
+      const isFound = hasIds(value);
+      return isFound && container.test(joined(key)) ? [] : value.map((item: unknown) => ({ key: "", value: item, inList: true, inRows: inRows || isFound }));
+    });
   }
-  return isEmpty ? [] : null;
+  const plain = others.filter(({ key }) => container.test(joined(key)));
+  const full = others.filter(({ value }) => value.length > 0);
+  const [found, second] = plain.length > 0 ? plain : full.length > 0 ? full : others.slice(0, 1);
+  return found && !second ? toRows(found.value) : null;
 }

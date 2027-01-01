@@ -3,7 +3,7 @@ import type { Id } from "../../convex/_generated/dataModel.js";
 import type { ConvoyClient } from "../../lib/config/index.js";
 import { findConnection, isIssueTrigger, parseTrigger, parseWheres, readWhere, type AutomationFlags, type Condition, type ConditionOptions, type EventSource, type Trigger } from "./parsers.js";
 
-type Setting = { name: string; label: string; description: string; required: boolean; kind: string; options: string[]; default: string | null; listed: boolean; list?: { inputs: { setting?: string }[] } };
+type Setting = { name: string; label: string; description: string; required: boolean; kind: string; options: string[]; default: string | null; listed: boolean; listTool?: { inputs: { setting?: string }[] } };
 type Field = { path: string; label: string; kind: string; options: string[] };
 type CatalogEvent = { slug: string; name: string; description: string; version: string; timer: boolean; settings: Setting[]; fields: Field[]; shared?: string[] };
 type ConnectionEvents = { connectionId: Id<"connectorConnections">; name: string; provider: string; service: string; outsiders: boolean; events: CatalogEvent[] | null };
@@ -15,12 +15,12 @@ export const fieldName = (path: string, label: string) => (label === path ? path
 const same = (wanted: string, ...names: string[]) => names.some((name) => flagName(name) === flagName(wanted));
 type Target = { projectId: Id<"projects">; connectionId: Id<"connectorConnections"> };
 /** The settings that say which list this one is picked from, such as the board of a list. */
-const parentsOf = ({ list }: Setting) => (list?.inputs ?? []).flatMap(({ setting }) => setting ?? []);
-/** An older Convoy has no `list`, and refuses what only that needs. */
+const parentsOf = ({ listTool }: Setting) => (listTool?.inputs ?? []).flatMap(({ setting }) => setting ?? []);
+/** An older Convoy has no `listTool`, and refuses what only that needs. */
 const choicesOf = (client: ConvoyClient, target: Target, event: string, setting: Setting, values: Map<string, { value: unknown }>): Promise<{ id: string; name: string }[]> =>
   client.action(api.integrations.events.choices, {
     ...target, setting: setting.name,
-    ...(setting.list && { event, settings: Object.fromEntries(parentsOf(setting).flatMap((name) => (values.has(name) ? [[name, String(values.get(name)!.value)]] : []))) }),
+    ...(setting.listTool && { event, settings: Object.fromEntries(parentsOf(setting).flatMap((name) => (values.has(name) ? [[name, String(values.get(name)!.value)]] : []))) }),
   });
 
 /** The signs that `--where` takes for each kind of field. An ID, a link or a time is no condition. */
@@ -51,12 +51,12 @@ export async function describeEvent(client: ConvoyClient, target: Target, { slug
     ...event,
     checkedOnTimer: timer,
     settings: await Promise.all(settings.map(async (setting) => {
-      const { listed, list, options, ...shown } = setting;
+      const { listed, listTool, options, ...shown } = setting;
       const ask = [`--values ${setting.name}`, ...parentsOf(setting).map((parent) => `--set ${parent}=<value>`)].join(" ");
       return {
         ...shown,
         ...(options.length > 0 ? { options } : {}),
-        ...(listed ? { values: await choicesOf(client, target, slug, setting, new Map()).catch(() => null) } : list ? { values: ask } : {}),
+        ...(listed ? { values: await choicesOf(client, target, slug, setting, new Map()).catch(() => null) } : listTool ? { valuesWith: ask } : {}),
       };
     })),
     fields: filterable(rest).map(({ label, path, kind, options }) => ({ field: fieldName(path, label), label, where: WHERE_SIGNS[kind], ...(options.length > 0 ? { options } : {}) })),
@@ -64,7 +64,8 @@ export async function describeEvent(client: ConvoyClient, target: Target, { slug
 }
 
 const findSetting = (event: CatalogEvent, wanted: string): Setting => {
-  const setting = event.settings.find(({ name, label }) => same(wanted, name, label));
+  // "Calendar" was "Calendar ID" before.
+  const setting = event.settings.find(({ name, label }) => same(wanted, name, label, `${label} ID`));
   if (!setting) throw new Error(`"${event.name}" has no setting "${wanted}". It has: ${event.settings.map(({ name }) => name).join(", ") || "none"}.`);
   return setting;
 };
@@ -72,7 +73,7 @@ const findSetting = (event: CatalogEvent, wanted: string): Setting => {
 /** What one setting can be, for the board or the team that `sets` names. */
 export async function listValues(client: ConvoyClient, target: Target, event: CatalogEvent, wanted: string, sets: string[]) {
   const setting = findSetting(event, wanted);
-  if (!setting.listed && !setting.list) throw new Error(`Nothing lists what ${setting.label} can be.`);
+  if (!setting.listed && !setting.listTool) throw new Error(`Nothing lists what ${setting.label} can be.`);
   const values = new Map<string, EventSource["settings"][number]>();
   await applySets(client, target, event, values, sets);
   const missing = event.settings.find(({ name }) => parentsOf(setting).includes(name) && !values.has(name));
@@ -89,12 +90,14 @@ async function applySets(client: ConvoyClient, target: Target, event: CatalogEve
   });
   // A list is looked up on its board, so the board goes first.
   for (const { setting, value } of given.sort((a, b) => parentsOf(a.setting).length - parentsOf(b.setting).length)) {
-    const { name, label, listed, list } = setting;
+    const { name, label, listed, listTool } = setting;
     const before = settings.get(name)?.value;
     if (!value) settings.delete(name);
     else {
-      const found = listed || list ? await choicesOf(client, target, event.slug, setting, settings).catch(() => {
+      const found = listed || listTool ? await choicesOf(client, target, event.slug, setting, settings).catch(() => {
         if (listed) throw new Error(`Couldn't read the values of ${label}. Try again.`);
+        // A name stored as an ID would give an event that never comes.
+        if (!/^\S*[\d@:]\S*$/.test(value)) throw new Error(`Couldn't read what ${label} can be. Pass its ID or a link, or try again.`);
         console.error(`Couldn't read what ${label} can be, so "${value}" counts as its ID.`);
         return [];
       }) : [];

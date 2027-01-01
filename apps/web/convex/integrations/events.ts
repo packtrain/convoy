@@ -28,6 +28,7 @@ import {
   insertConnectorEvent,
   insertEventSource,
   listEventSources,
+  purgeChoicesBatch,
   purgeEventsBatch,
   purgeSourceBatch,
   saveEventChoices,
@@ -42,6 +43,8 @@ import { connectionEvents, gatewayKey, toServiceName, type ConnectionEvents } fr
 // The events of a connection that start automations (docs/specs/connectors.md#events).
 
 const dayMs = 24 * 60 * 60_000;
+/** How soon the events are read again when the service's tools couldn't be. */
+const soonMs = 5 * 60_000;
 const gatewayAccountId = v.id("gatewayAccounts");
 const sourceId = v.id("connectorEventSources");
 const target = { projectId: v.id("projects"), apiKey: v.optional(v.string()) };
@@ -84,8 +87,11 @@ export const list = action({
     const found = new Map<string, CatalogEvent[] | null>(await Promise.all(lists.map(async ({ list, slug, name, key, stored }) => {
       if (stored && Date.now() - stored.syncedAt < dayMs) return [list, stored.events] as const;
       try {
-        const fresh = await withComposio(ctx, key, (client) => client.events({ slug, name }));
-        await ctx.runMutation(internal.integrations.events.save, { gatewayAccountId: key.gatewayAccountId, service: slug, events: fresh });
+        const { events: fresh, isWhole } = await withComposio(ctx, key, (client) => client.events({ slug, name }));
+        // What is stored also knows how to list the settings.
+        if (!isWhole && stored) return [list, stored.events] as const;
+        if (stored) warnOfOtherTools(slug, stored.events, fresh);
+        await ctx.runMutation(internal.integrations.events.save, { gatewayAccountId: key.gatewayAccountId, service: slug, events: fresh, ...(!isWhole && { again: true as const }) });
         return [list, fresh] as const;
       } catch (error) {
         console.error("Reading a service's events failed", slug, error);
@@ -95,19 +101,27 @@ export const list = action({
     return connections.flatMap(({ list, limited, ...row }) => {
       const all = found.get(list) ?? null;
       // One that is limited doesn't list what else the account has.
-      const own = ({ list: _list, ...setting }: CatalogEvent["settings"][number]) => setting;
+      const own = ({ listTool: _listTool, ...setting }: CatalogEvent["settings"][number]) => setting;
       const events = limited && all ? all.filter(({ settings }) => resourceSetting(row.provider, settings)).map((event) => ({ ...event, settings: event.settings.map(own) })) : all;
       return events?.length === 0 ? [] : [{ ...row, events }];
     });
   },
 });
 
+/** Nobody notices when a setting lists other things than yesterday, so the log says it. */
+function warnOfOtherTools(service: string, before: CatalogEvent[], now: CatalogEvent[]) {
+  const toolsOf = (events: CatalogEvent[]) => new Map(events.flatMap(({ slug, settings }) => settings.map(({ name, listTool }) => [`${slug} ${name}`, listTool?.tool] as const)));
+  const known = toolsOf(before);
+  for (const [setting, tool] of toolsOf(now)) if (known.get(setting) && known.get(setting) !== tool) console.warn("A setting is listed by another tool now", service, setting, known.get(setting), tool ?? "none");
+}
+
 export const save = internalMutation({
-  args: { gatewayAccountId, service: v.string(), events },
+  args: { gatewayAccountId, service: v.string(), events, again: v.optional(v.literal(true)) },
   returns: v.null(),
-  handler: async (ctx, args) => {
+  handler: async (ctx, { again, ...args }) => {
+    const syncedAt = again ? Date.now() - dayMs + soonMs : Date.now();
     // Disconnected in the meantime: nothing would ever delete the row.
-    if ((await getGatewayAccount(ctx, args.gatewayAccountId))?.sealed) await saveGatewayEvents(ctx, { ...args, syncedAt: Date.now() });
+    if ((await getGatewayAccount(ctx, args.gatewayAccountId))?.sealed) await saveGatewayEvents(ctx, { ...args, syncedAt });
     return null;
   },
 });
@@ -138,13 +152,13 @@ function grantedOptions({ access, provider, options = [], resources }: Doc<"conn
 
 export const opened = internalQuery({
   args: { ...asker, setting: v.string(), event: v.optional(v.string()) },
-  returns: v.object({ provider: v.string(), limited: v.boolean(), granted: v.union(options, v.null()), list: v.union(settingList, v.null()), key: gatewayKey, binding }),
+  returns: v.object({ provider: v.string(), limited: v.boolean(), granted: v.union(options, v.null()), listTool: v.union(settingList, v.null()), key: gatewayKey, binding }),
   handler: async (ctx, { setting, event, ...args }) => {
     const { project, row, route } = await requireAsker(ctx, args);
     const { account } = await resolveRoute(ctx, route, project);
     const found = event === undefined ? undefined : (await storedEvent(ctx, row, event)).settings.find(({ name }) => name === setting);
     return {
-      provider: row.provider, limited: !row.access, granted: grantedOptions(row, setting), list: (row.access && found?.list) || null,
+      provider: row.provider, limited: !row.access, granted: grantedOptions(row, setting), listTool: (row.access && found?.listTool) || null,
       key: toGatewayKey(account!), binding: { accountId: route.accountId, userId: route.userId },
     };
   },
@@ -153,7 +167,7 @@ export const opened = internalQuery({
 const values = v.record(v.string(), settingValue);
 
 /**
- * The values that a `listed` setting can have, or one with a `list`: that one needs its `event`, and the `settings` that its tool takes.
+ * The values that a `listed` setting can have, or one with a `listTool`: that one needs its `event`, and the `settings` that its tool takes.
  * For a connection limited to one resource that is what it was granted, without a call.
  */
 export const choices = action({
@@ -162,10 +176,12 @@ export const choices = action({
   handler: async (ctx, { settings: given = {}, event, ...args }): Promise<Infer<typeof options>> => {
     // As long as a setting's own text can be.
     ensure(Object.values(given).every((value) => String(value).length <= 500)).isTrue(errors.event);
-    const settings = Object.fromEntries(Object.entries(given).map(([name, value]) => [name, (typeof value === "string" && idInLink(name, value)) || value]));
-    const { provider, granted, list, key, binding } = await ctx.runQuery(internal.integrations.events.opened, { ...args, event });
-    const found = granted ?? (await withComposio(ctx, key, async (client) => ensure(await (list ? client.listed(provider, list, binding, settings) : client.choices(provider, args.setting, binding))).notNull(errors.event)));
-    return ctx.runMutation(internal.integrations.events.saveChoices, { ...args, ...(list && { key: choicesKey({ name: args.setting, list }, settings) }), options: found });
+    const linked = Object.entries(given).map(([name, value]) => [name, value, typeof value === "string" ? idInLink(name, value) : undefined] as const);
+    ensure(linked.every(([, , id]) => id !== null)).isTrue(errors.event);
+    const settings = Object.fromEntries(linked.map(([name, value, id]) => [name, id ?? value]));
+    const { provider, granted, listTool, key, binding } = await ctx.runQuery(internal.integrations.events.opened, { ...args, event });
+    const found = granted ?? (await withComposio(ctx, key, async (client) => ensure(await (listTool ? client.listWith(provider, listTool, binding, args.setting, settings) : client.choices(provider, args.setting, binding))).notNull(errors.event)));
+    return ctx.runMutation(internal.integrations.events.saveChoices, { ...args, ...(listTool && { key: choicesKey({ name: args.setting, listTool }, settings) }), options: found });
   },
 });
 
@@ -342,7 +358,7 @@ export const sync = internalMutation({
   },
 });
 
-/** How long after an unclear answer Convoy asks again. Asking twice gives one trigger. */
+/** How long after an unclear answer Convoy asks again, and up to a fifth more, so an account's events don't all ask at once. Asking twice gives one trigger. */
 const retries = [30_000, 5 * 60_000, 30 * 60_000];
 /** Longer than an action can run. */
 const callMs = 11 * 60_000;
@@ -415,7 +431,7 @@ export const apply = internalAction({
       const refused = reason === "rejected" && !job.asked;
       if (reason === "credential") await ctx.runMutation(internal.integrations.setups.rejectKey, { gatewayAccountId, keyVersion });
       if ((reason === "uncertain" || isBusy) && attempt < retries.length) await settle({ attempt, refused });
-      else await settle({ error: isBusy ? errors.eventBusy : reason === "rejected" ? refusedText(said) : (turnErrors[reason] ?? gatewayFailures[reason].error), refused });
+      else await settle({ error: isBusy ? errors.eventBusy(said) : reason === "rejected" ? refusedText(said) : (turnErrors[reason] ?? gatewayFailures[reason].error), refused });
     }
     return null;
   },
@@ -483,7 +499,7 @@ export const settle = internalMutation({
   handler: async (ctx, { sourceId, triggerId, off, known, error, refused, missing, attempt }) => {
     const source = await getEventSource(ctx, sourceId);
     if (!source) return null;
-    if (attempt !== undefined) await endCall(ctx, source, refused ? { asked: undefined } : {}, { delay: retries[attempt], attempt: attempt + 1 });
+    if (attempt !== undefined) await endCall(ctx, source, refused ? { asked: undefined } : {}, { delay: retries[attempt] * (1 + Math.random() / 5), attempt: attempt + 1 });
     else if (error !== undefined) await endCall(ctx, source, { error, ...((refused || missing) && { asked: undefined }), ...(missing && { triggerId: undefined, renew: undefined }) });
     // One that was still there is also the one that an unanswered question was about.
     else if (off) await endCall(ctx, source, { triggerId: undefined, renew: undefined, error: undefined, ...(known && { asked: undefined }) });
@@ -544,11 +560,15 @@ export const purge = internalMutation({
   },
 });
 
-/** Deletes what the events of a connection that is gone delivered, one event after the other, and the events once they are off. */
+/** Deletes the lists of a connection that is gone, then what its events delivered, one event after the other, and the events once they are off. */
 export const purgeConnection = internalMutation({
   args: { connectionId: v.id("connectorConnections"), after: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, { connectionId, after }) => {
+    if (await purgeChoicesBatch(ctx, connectionId)) {
+      await ctx.scheduler.runAfter(0, internal.integrations.events.purgeConnection, { connectionId, after });
+      return null;
+    }
     const source = await firstEventSource(ctx, connectionId, after);
     if (!source) return null;
     const { _id, operation, call } = source;

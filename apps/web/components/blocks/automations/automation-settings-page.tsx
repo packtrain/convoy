@@ -372,7 +372,8 @@ function AutomationForm({
   const toolsChanged = startsThread && !projectRun && chosenTools !== null;
   // What an admin's save allows, so it says what they saw, and approving what was saved before isn't offered next to it.
   const ruleEdited = actionChanged || triggerChanged || toolsChanged;
-  const unchanged = !isNew && !nameChanged && !ruleEdited;
+  // A save also asks Composio again for an event that it refused.
+  const unchanged = !isNew && !nameChanged && !ruleEdited && !automation.eventError;
   // Each problem blocks Save only where the viewer may fix it, so a rename-only member is never stopped by one they can't see.
   const composerProblems = [profileProblem, guideWorktreeProblem, worktreeProblem, promptProblem].filter((problem): problem is string => problem !== null);
   const ruleProblems = canEditRule ? [...composerProblems, missing && `${missing.label} is required`, conditionProblem, listProblem] : [];

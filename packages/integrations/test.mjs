@@ -570,6 +570,7 @@ test("a service's events come from the catalog alone, also for a service that Co
     type("ORB_LOST", "Orb Lost", { type: "poll" }),
     type("OWN_APP", "Own App", { requires_webhook_endpoint_setup: true }),
     type("OLD", "Old", { description: "DEPRECATED: use another." }),
+    type("KEYS", "Keys", config({ access_tokens: { type: "array", items: { type: "string" } } })),
     ...["developer_api_key", "developer_key", "accessKey", "private_key"].map((name) => type(name, "Keyed", config({ [name]: { type: "string" } }))),
     type("PROJECT", "Project", config({ project_key: { type: "string", title: "Project Key" } })),
     type("ODD", "Odd", config({ ranges: { type: "array", items: { type: "object" } } }, ["ranges"])),
@@ -579,7 +580,7 @@ test("a service's events come from the catalog alone, also for a service that Co
     }, ["hunters"])),
   ];
   const client = composio("key", async (url) => Response.json({ items: url.includes("/triggers_types?toolkit_slugs=zorb&") ? items : [] }));
-  const events = await client.events({ slug: "zorb", name: "Zorb Orbs" });
+  const { events } = await client.events({ slug: "zorb", name: "Zorb Orbs" });
   assert.deepEqual(events.map(({ slug, name, timer }) => [slug, name, timer]), [["ZORB_ORB_FOUND", "Orb found in Zorb API", false], ["ZORB_ORB_LOST", "Orb lost", true], ["ZORB_PROJECT", "Project", false], ["ZORB_TOKENS", "Tokens", false], ["ZORB_ORB_MARKED_LOST", "Orb marked no-show", false]]);
   assert.equal(events[0].description, "Triggers when it happens.");
   assert.deepEqual(events[0].settings.map(({ name, label, kind, required, default: preset }) => [name, label, kind, required, preset]), [
@@ -592,7 +593,7 @@ test("a service's events come from the catalog alone, also for a service that Co
   for (const service of ["jira", "airtable", "asana", "clickup", "monday"]) assert.equal(readsOutsiders(service), true, service);
 
   assert.deepEqual(checkSettings(events[0], { orb_id: " o1 ", loud: "true", limit: "7", colour: "" }), { settings: { limit: 7, loud: true, orb_id: "o1" } });
-  for (const [given, problem] of [[{}, "Orb is required"], [{ orb_id: "1", nope: 1 }, 'no setting "nope"'], [{ orb_id: "1", limit: "1.5" }, "whole number"], [{ orb_id: "1", colour: "pink" }, "red, blue"], [{ orb_id: "1", loud: "loud" }, "true or false"]])
+  for (const [given, problem] of [[{}, "Orb is required"], [{ orb_id: "1", nope: 1 }, 'no setting "nope"'], [{ orb_id: "1", limit: "1.5" }, "whole number"], [{ orb_id: "1", colour: "pink" }, "red, blue"], [{ orb_id: "1", loud: "loud" }, "true or false"], [{ orb_id: "1", limit: [] }, "one value"], [{ orb_id: ["1"] }, "one value"], [{ orb_id: "1", limit: "9007199254740993" }, "whole number"]])
     assert.ok(checkSettings(events[0], given).problem.includes(problem), problem);
 
   // Several values, in one order, so two automations with the same ones share the event. The CLI sends them as one text.
@@ -610,7 +611,7 @@ test("a service's events come from the catalog alone, also for a service that Co
   assert.deepEqual(checkSettings({ settings: [{ ...events[0].settings[0], name: "group_uri" }] }, { group_uri: link }), { settings: { group_uri: link } });
 
   // The extras only add to what the catalog says. "Team" is what a person calls it.
-  const linear = await composio("demo_acme_1", composioFixture).events({ slug: "linear", name: "Linear" });
+  const { events: linear } = await composio("demo_acme_1", composioFixture).events({ slug: "linear", name: "Linear" });
   assert.deepEqual(linear.map(({ slug, name, settings }) => [slug, name, settings[0].label, settings[0].listed]), [["LINEAR_PRIVATE_TEAM_ISSUE_CREATED", "Issue created", "Team", true]]);
   assert.deepEqual(linear[0].fields.filter(({ kind }) => !["id", "link", "time"].includes(kind)).map(({ label, kind, listed }) => [label, kind, listed]), [
     ["Title", "text", false], ["Description", "text", false], ["Labels", "list", true], ["State", "name", true], ["Priority", "name", false], ["Assignee", "name", true], ["Project", "name", true],
@@ -631,8 +632,8 @@ test("a setting that takes an ID gets the service's own tool that lists what it 
   const read = async (tools, properties, required = properties) => {
     const asked = [];
     const client = composio("key", async (url) => (asked.push(url.split("?")[0].split("/").at(-1)), Response.json({ items: url.includes("/tools?") ? tools : [event(properties, required)] })));
-    const [{ settings }] = await client.events({ slug: "zorb", name: "Zorb" });
-    return { asked, lists: Object.fromEntries(settings.map(({ name, list }) => [name, list])) };
+    const { events: [{ settings }], isWhole } = await client.events({ slug: "zorb", name: "Zorb" });
+    return { asked, isWhole, lists: Object.fromEntries(settings.map(({ name, listTool }) => [name, listTool])) };
   };
 
   // By name, whatever else the service has. The largest page is asked for, and no more than 250.
@@ -650,6 +651,11 @@ test("a setting that takes an ID gets the service's own tool that lists what it 
     category_gid: { tool: "ZORB_LIST_USERS_CATEGORIES", inputs: [{ name: "userId", value: "me" }] },
     sky_id: undefined, glow: undefined,
   });
+  // A word after the noun makes it about something else, and equal tools don't depend on Composio's order.
+  for (const slug of ["LIST_ORBS_SETTINGS", "GET_RINGS_ORBS_STICKERS_BY_ID_RING"]) assert.equal((await read([tool(slug, slug.endsWith("RING") ? ["ring_id"] : [])], ["orb_id", "ring_id"])).lists.orb_id, undefined, slug);
+  for (const order of [["FIND_ORBS", "LIST_ORBS"], ["LIST_ORBS", "FIND_ORBS"]]) assert.equal((await read(order.map((slug) => tool(slug)), ["orb_id"])).lists.orb_id.tool, "ZORB_FIND_ORBS");
+  // Settings that wait for each other could never be filled in, so their IDs are typed.
+  assert.deepEqual((await read([tool("LIST_ORBS", ["ring_id"]), tool("LIST_RINGS", ["orb_id"])], ["orb_id", "ring_id"])).lists, { orb_id: undefined, ring_id: undefined });
   // Only a required setting surely has a value.
   assert.deepEqual((await read([tool("LIST_RINGS", ["orb_id"])], ["orb_id", "ring_id"], ["ring_id"])).lists.ring_id, undefined);
   // One that can't run, needs something it doesn't declare, or answers with something else.
@@ -659,6 +665,42 @@ test("a setting that takes an ID gets the service's own tool that lists what it 
   for (const output_parameters of [undefined, { type: "object", properties: { data: { type: "object" } } }]) assert.ok((await read([tool("LIST_ORBS", [], { output_parameters })], ["orb_id"])).lists.orb_id);
   // Without an ID to find there is nothing to read.
   assert.deepEqual((await read([], ["colour"])).asked, ["triggers_types"]);
+
+  // Without the tools the events still work, and the ID is typed. A rejected key is for the admin.
+  const failing = (status) => composio("key", async (url) => (url.includes("/tools?") ? new Response("{}", { status }) : Response.json({ items: [event(["orb_id"], ["orb_id"])] }))).events({ slug: "zorb", name: "Zorb" });
+  const { events: [{ settings: [orb] }], isWhole } = await failing(503);
+  assert.deepEqual([orb.name, orb.listTool, isWhole], ["orb_id", undefined, false]);
+  await assert.rejects(failing(401), { reason: "credential" });
+});
+
+// Closest: the test above, which only finds the tool. This one runs it.
+test("the tool that lists a setting's values is asked with what was chosen, and its IDs stay as they are", async () => {
+  const ids = ['{"id":9007199254740993,"name":"Big"}', '{"id":1,"name":"One"}'];
+  const asked = [];
+  let largest = Infinity;
+  const schema = { type: "object", properties: { board: { type: "integer" }, team: { type: "string" }, limit: { type: "integer" } } };
+  const client = composio("key", async (url, { body }) => {
+    if (url.includes("/toolkits/")) return Response.json({ slug: "zorb", meta: { version: "1" } });
+    if (!url.includes("/execute/")) return Response.json({ slug: "ZORB_LIST_ORBS", name: "List", description: "", version: "1", tags: ["readOnlyHint"], input_parameters: schema });
+    const given = JSON.parse(body).arguments;
+    asked.push(given);
+    if (given.limit > largest) return Response.json({ successful: false, error: "limit is too large", data: {} });
+    return new Response(`{"successful":true,"data":{"items":[${ids}]}}`);
+  });
+  const list = { tool: "ZORB_LIST_ORBS", inputs: [{ name: "board", setting: "board_id" }, { name: "team", setting: "team_id" }, { name: "limit", value: 100 }] };
+  const read = (settings) => client.listWith("zorb", list, { accountId: "ca_1", userId: "u1" }, "orb_id", settings);
+  const rows = [{ id: "9007199254740993", name: "Big" }, { id: "1", name: "One" }];
+
+  assert.deepEqual(await read({ board_id: "7", team_id: 8 }), rows);
+  assert.deepEqual(asked, [{ board: 7, team: "8", limit: 100 }]);
+  // A page can be too large where the tool doesn't say how large it can be.
+  largest = 50;
+  assert.deepEqual(await read({ board_id: "7", team_id: "8" }), rows);
+  assert.deepEqual(asked.slice(1), [{ board: 7, team: "8", limit: 100 }, { board: 7, team: "8" }]);
+  // A number that would become another one isn't asked for.
+  for (const board_id of ["9007199254740993", "roadmap"]) await assert.rejects(read({ board_id, team_id: "8" }), { reason: "rejected" });
+  assert.equal(await read({ board_id: "7" }), null);
+  assert.equal(asked.length, 3);
 });
 
 // Closest: the test above, whose service is made up. These are the real ones, so a change of the rule shows what it does to each.
@@ -669,16 +711,32 @@ test("each setting of a real service gets the tool that lists it", () => {
   }
 });
 
-test("the values of a setting are the first list with IDs in an answer, with the names that people know", () => {
-  const names = (data) => readRows(data).map(({ id, name }) => [id, name]);
+test("the values of a setting are the list that its name says, or the only one, with the names that people know", () => {
+  const names = (data, setting = "orb_id") => readRows(data, setting)?.map(({ id, name }) => [id, name]) ?? null;
   assert.deepEqual(names([{ id: "b1", name: "Roadmap", closed: false }, { id: "b2", name: "Old", closed: true }, { id: "b3", name: " " }]), [["b1", "Roadmap"], ["b3", "b3"]]);
   assert.deepEqual(names({ _links: [{ rel: "self" }], count: 1, lists: [{ gid: 7, title: "Seven" }, { gid: "8", displayName: "Eight", is_archived: true }] }), [["7", "Seven"]]);
-  assert.deepEqual(names({ raw: { data: { boards: [{ groups: [{ id: "g1", title: "Top" }] }] } } }), [["g1", "Top"]]);
   // YouTube keeps the title apart, WhatsApp has a word of its own for it, and who made something isn't its name.
   assert.deepEqual(names({ items: [{ id: "p1", created_by: { name: "Sam" }, snippet: { title: "Talks" } }, { id: "n1", verified_name: "Acme" }, { Id: "s1", Title: "Files" }, { id: "x", created_by: { name: "Sam" } }] }), [["p1", "Talks"], ["n1", "Acme"], ["s1", "Files"], ["x", "x"]]);
+
+  // Each group is in a board, which has an ID too.
+  const boards = { raw: { data: { boards: [{ id: "b1", name: "Roadmap", owners: [{ id: "u1", name: "Sam" }], groups: [{ id: "g1", title: "Top" }] }] } } };
+  assert.deepEqual(names(boards, "group_id"), [["g1", "Top"]]);
+  assert.deepEqual(names(boards, "board_id"), [["b1", "Roadmap"]]);
+  // A service can have its own word for it. What is inside its rows, or next to them, isn't it.
+  assert.deepEqual(names({ teams: [{ id: "t1", name: "Acme", members: [{ id: "u1", name: "Sam" }] }] }, "workspace_id"), [["t1", "Acme"]]);
+  assert.deepEqual(names({ value: [{ id: "f1", displayName: "Inbox", childFolders: [{ id: "f2", displayName: "Old" }] }], errors: [] }, "folder_id"), [["f1", "Inbox"]]);
+  assert.deepEqual(names({ groups: [], members: [{ id: "u1", name: "Sam" }] }, "group_id"), []);
+  assert.deepEqual(names({ members: [{ id: "u1", name: "Sam" }], owners: [{ id: "u2", name: "Alex" }] }, "group_id"), null);
+  // The setting's own kind of ID first, in whichever order the service has them.
+  assert.deepEqual(names([{ uri: "zorb:1", gid: "g1", id: "1", name: "One" }]), [["1", "One"]]);
+  assert.deepEqual(names([{ uri: "zorb:1", id: "1", gid: "g1", name: "One" }], "orb_gid"), [["g1", "One"]]);
+
+  // No more than Convoy asks for, each once.
+  assert.equal(names(Array.from({ length: 600 }, (_, index) => ({ id: index % 300, name: "Orb" }))).length, 250);
+  assert.deepEqual(names([{ id: "x".repeat(501), name: "Long" }, { id: "1", name: "One" }]), [["1", "One"]]);
   assert.deepEqual(names({ items: [] }), []);
   // An answer without any list isn't an empty one.
-  for (const data of [{ id: "me", name: "Sam" }, { rows: [{ rel: "x" }] }, null, "text"]) assert.equal(readRows(data), null);
+  for (const data of [{ id: "me", name: "Sam" }, { rows: [{ rel: "x" }] }, { rows: [{ rel: "x", tags: [] }] }, null, "text"]) assert.equal(names(data), null);
   assert.equal(listsIds(undefined), true);
 });
 
@@ -708,7 +766,7 @@ test("an event's fields come from its own data schema, and are read from the dat
       hashes: { type: "array", items: text() }, ...Object.fromEntries(["uuids", "user_guids", "teamIDs", "imageURLs", "fix_versions"].map((key) => [key, { type: "array", items: text() }])), phase: object({ name: { type: "string", enum: ["New", "Old"] } }), topics: { type: "array", items: text() }, topics_name: { type: "string", format: "uuid" },
       note: { anyOf: [{ type: "string" }, { type: "null" }] }, labels: { type: "array", items: text() }, labels_name: { type: "object" },
     })];
-  const [found, moved, twins, none, all, bare, names, odd] = await composio("key", async () => Response.json({ items })).events({ slug: "zorb", name: "Zorb" });
+  const { events: [found, moved, twins, none, all, bare, names, odd] } = await composio("key", async () => Response.json({ items })).events({ slug: "zorb", name: "Zorb" });
   const shown = ({ fields }) => fields.map(({ path, label, kind }) => [path, label, kind]);
   // What has a title is the item, so an object in it is only a name. Colours and data that only a program reads are left out.
   assert.deepEqual(shown(found), [
@@ -920,34 +978,54 @@ test("Convoy uses the account's webhook as it is, and refuses one in another for
 });
 
 // Closest: the settings in "a service's events…", which has one link. These are the shapes of real ones.
-test("the ID in a service's link is the one of what the setting takes, or none when several could be it", () => {
+test("the ID in a service's link is the one after the word for what the setting takes, and never another thing's", () => {
+  const sheet = "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms";
+  const channel = "19:18447588c5144340862622317c9d8187@thread.tacv2";
+  // Each link is read for every ID setting of its service. What isn't named here has to be asked for.
+  for (const [service, link, ids = {}] of [
+    ["trello", "https://trello.com/b/TH6F0pTM/my-board", { board: "TH6F0pTM" }],
+    ["trello", "https://trello.com/b/TsEwXyZa/2026-q4-plan", { board: "TsEwXyZa" }],
+    ["trello", "https://trello.com/c/XyZ12345/12-card-title"],
+    ["asana", "https://app.asana.com/0/1213430481840948/1213430481840999"],
+    ["asana", "https://app.asana.com/1/1200000000000001/project/1213430481840948/list/1213430481840950", { project: "1213430481840948" }],
+    ["googlesheets", `https://docs.google.com/spreadsheets/d/${sheet}/edit?gid=0#gid=0`, { spreadsheet: sheet }],
+    ["googlesheets", `https://docs.google.com/spreadsheets/u/1/d/${sheet}/edit`, { spreadsheet: sheet }],
+    ["googleslides", `https://docs.google.com/presentation/d/${sheet}/edit`, { presentation: sheet }],
+    ["googledocs", `https://docs.google.com/document/d/e/2PACX-${sheet}/pub`],
+    ["googledrive", `https://drive.google.com/drive/u/0/folders/${sheet}?usp=sharing`, { folder: sheet }],
+    ["googledrive", `https://drive.google.com/file/d/${sheet}/view`, { file: sheet }],
+    ["googledrive", `https://drive.google.com/open?id=${sheet}`],
+    ["box", "https://app.box.com/file/209048910230", { file: "209048910230" }],
+    ["box", "https://app.box.com/folder/163551234567", { folder: "163551234567" }],
+    ["airtable", "https://airtable.com/appZueQaLuTv7fSXjJx/tblCQdEDrzVc5QEQKf/viw123456789abcd"],
+    ["clickup", "https://app.clickup.com/9012345678/v/li/901234567890", { list: "901234567890" }],
+    ["clickup", "https://app.clickup.com/9012345678/v/l/8cabcde-1234"],
+    ["clickup", "https://app.clickup.com/9012345678/home"],
+    ["confluence", "https://acme.atlassian.net/wiki/spaces/ENG/pages/123456789/Runbook+2026", { page: "123456789" }],
+    ["monday", "https://acme.monday.com/boards/5031079519", { board: "5031079519" }],
+    ["typeform", "https://form.typeform.com/to/x2DfMTz9"],
+    ["youtube", "https://www.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw", { channel: "UC_x5XG1OV2P6uZZ5FSM9Ttw" }],
+    ["youtube", "https://www.youtube.com/@GoogleDevelopers"],
+    ["youtube", "https://www.youtube.com/c/Developers2026"],
+    ["youtube", "https://www.youtube.com/playlist?list=PLOU2XLYxmsIJ5Bl3HmuxKY5WE555cu9Uc", { playlist: "PLOU2XLYxmsIJ5Bl3HmuxKY5WE555cu9Uc" }],
+    ["discord", "https://discord.com/channels/123456789012345678/987654321098765432"],
+    ["zoom", "https://us02web.zoom.us/j/81234567890?pwd=abc"],
+    ["todoist", "https://app.todoist.com/app/project/work-6Jf8VQXxpwv56VQ7", { project: "6Jf8VQXxpwv56VQ7" }],
+    ["jira", "https://acme.atlassian.net/jira/software/projects/ENG/boards/711", { board: "711" }],
+    ["microsoft_teams", `https://teams.microsoft.com/l/channel/${encodeURIComponent(channel)}/General?groupId=e4642355-7ad2-4e70-bf86-c6a68891b6bb`, { channel }],
+  ])
+    for (const { setting } of realLists.filter((item) => item.service === service && !item.setting.endsWith("uri"))) {
+      const noun = setting.replace(/_?(id|gid)$/i, "").split("_").at(-1);
+      assert.equal(idInLink(setting, link), ids[noun] ?? null, `${service}.${setting} in ${link}`);
+    }
   for (const [setting, link, id] of [
-    ["board_id", "https://trello.com/b/TH6F0pTM/my-board", "TH6F0pTM"],
-    ["board_id", "https://trello.com/b/TH6F0pTM/2026-q4-plan", "TH6F0pTM"],
-    ["project_gid", "https://app.asana.com/0/1213430481840948/1213430481840999", null],
-    ["project_gid", "https://app.asana.com/1/1200000000000001/project/1213430481840948/list/1213430481840950", "1213430481840948"],
-    ["spreadsheet_id", "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit?gid=0#gid=0", "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"],
-    ["presentation_id", "https://docs.google.com/presentation/d/1EAYk18WDjIG-zp_0vLm3CsfQh_i8eXc67Jo2O9C6Vuc/edit", "1EAYk18WDjIG-zp_0vLm3CsfQh_i8eXc67Jo2O9C6Vuc"],
-    ["folder_id", "https://drive.google.com/drive/folders/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74", "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74"],
-    ["folder_id", "https://drive.google.com/drive/u/0/folders/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74?usp=sharing", "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74"],
-    ["file_id", "https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74/view", "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74"],
-    ["file_id", "https://app.box.com/file/209048910230", "209048910230"],
-    ["folder_id", "https://app.box.com/folder/163551234567", "163551234567"],
-    ["folder_id", "https://app.box.com/file/209048910230", null],
-    ["baseId", "https://airtable.com/appZueQaLuTv7fSXjJx/tblCQdEDrzVc5QEQKf/viw123456789abcd", null],
-    ["tableId", "https://airtable.com/appZueQaLuTv7fSXjJx/tblCQdEDrzVc5QEQKf/viw123456789abcd", null],
-    ["list_id", "https://app.clickup.com/9012345678/v/li/901234567890", null],
-    ["workspace_id", "https://app.clickup.com/9012345678/home", "9012345678"],
-    ["page_id", "https://acme.atlassian.net/wiki/spaces/ENG/pages/123456789/Runbook+2026", "123456789"],
-    ["board_id", "https://acme.monday.com/boards/5031079519", "5031079519"],
-    ["form_id", "https://form.typeform.com/to/x2DfMTz9", "x2DfMTz9"],
-    ["channel_id", "https://www.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw", "UC_x5XG1OV2P6uZZ5FSM9Ttw"],
-    ["channel_id", "https://www.youtube.com/@GoogleDevelopers", null],
-    ["playlist_id", "https://www.youtube.com/playlist?list=PLOU2XLYxmsIJ5Bl3HmuxKY5WE555cu9Uc", "PLOU2XLYxmsIJ5Bl3HmuxKY5WE555cu9Uc"],
-    ["channel_id", "https://discord.com/channels/123456789012345678/987654321098765432", null],
-    ["meeting_id", "https://us02web.zoom.us/j/81234567890?pwd=abc", "81234567890"],
-    ["project_id", "https://app.todoist.com/app/project/work-6Jf8VQXxpwv56VQ7", "6Jf8VQXxpwv56VQ7"],
-    ["board_id", "https://acme.atlassian.net/jira/software/projects/ENG/boards/711", "711"],
-    ["channel_id", "https://teams.microsoft.com/l/channel/19%3A18447588c5144340862622317c9d8187%40thread.tacv2/General?groupId=e4642355-7ad2-4e70-bf86-c6a68891b6bb", "19:18447588c5144340862622317c9d8187@thread.tacv2"],
+    ["guild_id", "https://discord.com/channels/123456789012345678/987654321098765432", null],
+    ["board_id", "https://zorb.test/boards/1234?board_id=5678", null],
+    ["board_id", "https://zorb.test/boards/1234?board_id=1234", "1234"],
+    ["board_id", "https://zorb.test/board?id=1234", "1234"],
+    ["board_id", "https://zorb.test/boards/e4642355-7ad2-4e70-bf86-c6a68891b6bb", "e4642355-7ad2-4e70-bf86-c6a68891b6bb"],
+    ["board_id", "https://zorb.test/boards/roadmap-for-q4-2026-website", null],
+    // What can't be decoded is still a link.
+    ["board_id", "https://zorb.test/boards/1234/100%", "1234"],
   ]) assert.equal(idInLink(setting, link), id, `${setting} in ${link}`);
 });

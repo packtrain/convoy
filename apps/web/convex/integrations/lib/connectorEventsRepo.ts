@@ -148,7 +148,12 @@ export async function saveEventChoices(ctx: MutationCtx, fields: Omit<Doc<"conne
   else await ctx.db.insert("connectorEventChoices", fields);
 }
 
-export async function deleteEventChoices(ctx: MutationCtx, connectionId: Id<"connectorConnections">) {
-  const rows = ctx.db.query("connectorEventChoices").withIndex("by_connectionId_and_setting", (range) => range.eq("connectionId", connectionId));
-  for await (const row of rows) await ctx.db.delete("connectorEventChoices", row._id);
+// At most 250 names with their IDs each, and a row for each board that someone looked at.
+const choicesBatch = 32;
+
+/** Deletes a batch of them. True when there may be more. */
+export async function purgeChoicesBatch(ctx: MutationCtx, connectionId: Id<"connectorConnections">) {
+  const rows = await ctx.db.query("connectorEventChoices").withIndex("by_connectionId_and_setting", (range) => range.eq("connectionId", connectionId)).take(choicesBatch);
+  for (const { _id } of rows) await ctx.db.delete("connectorEventChoices", _id);
+  return rows.length === choicesBatch;
 }

@@ -391,8 +391,8 @@ An Automation's name links to its page, except where the workspace's address
 isn't known. The row already holds the Automation's id, so the link reads
 nothing. When the Automation was deleted, its page says so.
 
-The "Open thread" link shows only on task comments. The other places have no
-project route passed down yet, which the link needs.
+The "Open thread" link shows only on task comments, where it's known that the
+viewer is the member whose agent wrote it (`canOpenThread`).
 
 Code: `apps/web/components/blocks/attribution/`.
 

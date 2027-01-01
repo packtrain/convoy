@@ -174,8 +174,8 @@ describe("automations commands", () => {
       }
       // One that the service's own tool lists also goes by name, for the board it is set with, whatever comes first. An ID that isn't listed stays.
       const trello = { ...source, connectionId: "conn_4", provider: "trello", service: "Trello", event: "MOVED", name: "Card moved", version: "1" };
-      const [board, column] = [setting("board_id", "Board", { list: { tool: "BOARDS", inputs: [] } }), setting("list_id", "List", { required: false, list: { tool: "LISTS", inputs: [{ name: "idBoard", setting: "board_id" }] } })];
-      connections.push({ connectionId: "conn_4", name: "Acme Trello", provider: "trello", service: "Trello", outsiders: false, events: [{ slug: "MOVED", name: "Card moved", description: "", version: "1", timer: false, fields: [], settings: [board, column] }] } as never);
+      const [board, column] = [setting("board_id", "Board", { listTool: { tool: "BOARDS", inputs: [] } }), setting("list_id", "List", { required: false, listTool: { tool: "LISTS", inputs: [{ name: "idBoard", setting: "board_id" }] } })];
+      connections.push({ connectionId: "conn_4", name: "Acme Trello", provider: "trello", service: "Trello", outsiders: false, events: [{ slug: "MOVED", name: "Card moved", description: "", version: "1", timer: false, fields: [], settings: [board, column, setting("calendarId", "Calendar", { required: false })] }] } as never);
       const listed = vi.fn(async ({ setting: name }: { setting: string }) => (name === "board_id" ? [{ id: "b1", name: "Roadmap" }] : [{ id: "l1", name: "Doing" }]));
       const answer = action.getMockImplementation()!;
       action.mockImplementation(async (fn: unknown, args: never) => (is(fn, choices) ? listed(args) : answer(fn)));
@@ -190,6 +190,11 @@ describe("automations commands", () => {
       await invoke(updateAutomationCommand, { set: ["board=b2"] }, ["auto_1"]);
       expect(mutation.mock.lastCall?.[1].trigger.source.settings).toEqual([{ name: "board_id", label: "Board", value: "b2" }]);
       expect(warn).toHaveBeenCalledWith(`Couldn't read what Board can be, so "b2" counts as its ID.`);
+      // A name isn't an ID. Nobody would notice that the event never comes.
+      await expect(invoke(updateAutomationCommand, { set: ["board=Roadmap"] }, ["auto_1"])).rejects.toThrow("Couldn't read what Board can be. Pass its ID or a link, or try again.");
+      // The label was "Calendar ID" before. A link has its ID.
+      await invoke(updateAutomationCommand, { set: ["board=https://trello.com/b/TsEwXyZa/plan", "calendar-id=c1"] }, ["auto_1"]);
+      expect(mutation.mock.lastCall?.[1].trigger.source.settings.map(({ name, value }: { name: string; value: string }) => [name, value])).toEqual([["board_id", "https://trello.com/b/TsEwXyZa/plan"], ["calendarId", "c1"]]);
       warn.mockRestore();
       connections.pop();
       action.mockImplementation(answer);

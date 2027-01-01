@@ -1272,7 +1272,7 @@ own fields:
 |---|---|
 | `requires_webhook_endpoint_setup` | The user would have to set up a webhook at the service by hand. That is all of Gmail's and Notion's events, and Slack's for messages and reactions |
 | "Deprecated" in the description | Composio is about to remove it |
-| A text setting whose name contains secret, password, token, or key after api, developer, access or private | Convoy doesn't store a service's secret in an automation |
+| A setting for a text, or for several, whose name contains secret, password, token, or key after api, developer, access or private | Convoy doesn't store a service's secret in an automation |
 | Everything on a connection without a sign-in | A delivery says which sign-in it is for, and there is none |
 | A required setting that is an object, or a list of objects | The form has no field for it. An optional one is left out of the form, and so is a deprecated one |
 
@@ -1299,7 +1299,7 @@ On 1 January 2027 that left 383 events in 36 services. A connection without any 
 It goes by names: `board_id` is what "get boards" answers. A tool counts when
 
 - it only reads, by Composio's own mark, and is neither deprecated nor paid,
-- its name has the setting's noun in the plural and at most one word that says something else,
+- its name has the setting's noun in the plural and at most one word before it that says something else. A word after it makes it about that: "users settings" are no users,
 - its answer can have a list of things with IDs, by its schema,
 - each input it requires is another required setting of the event, or "me" where the tool's description offers that. A list is then picked after its board.
 
@@ -1308,15 +1308,17 @@ With several, the one that uses more of the event's settings wins, so a card's l
 On 1 January 2027 this found a list for every required ID of 173 events, with one entry in the extras. The other 28 have none, mostly because no tool lists the thing without another ID that the event doesn't have.
 `setting-lists.json` in the package has each of these settings with the tools around it and the right answer, and a test compares them. We checked the rule on the real tool list, but the answers only on made-up ones.
 
-- **Stored** as `list` on the setting in `gatewayEvents`: the tool and its inputs. It's optional, and a list of events from before has it after its daily refresh. Services whose events take an ID then also need their tools read, which is free.
-- **Read** when someone opens the field, in one call with that connection, for the first page of at most 250. Composio counts it as a tool call, like a thread's. There is no call for a field that nobody opens.
+- **Stored** as `listTool` on the setting in `gatewayEvents`: the tool and its inputs. It's optional, and a list of events from before has it after its daily refresh. Services whose events take an ID then also need their tools read, which is free. When only that fails, the events are offered without lists, and both are read again after 5 minutes. The log says when a setting gets another tool than the day before.
+- **Read** when someone opens the field, in one call with that connection, for the first page of at most 250. Composio counts it as a tool call, like a thread's. There is no call for a field that nobody opens. A page size is a guess where the tool doesn't say how large it can be, so a refusal is followed by one call without it.
 - **The names** are in `connectorEventChoices`, for the lists of a board under a key with the board's ID (`choicesKey`). So each board's lists stay apart, and the automation's page shows names without a call.
-- **Rows** come from the first list in the answer whose things have IDs (`readRows`). What the service marks as closed, archived or deleted is left out. Without a name the ID shows.
+- **Who sees them:** everyone who can create an automation in the project, for a connection to a whole account. This also holds when an admin turned the tool off: that is about what agents may call, and a list shows only names. A connection limited to one team or project never lists more than that.
+- **Rows** come from the list under the setting's noun, such as `groups` for a group, or else from the only list whose things have IDs (`readRows`). When neither is clear, the read counts as failed, because a real name of the wrong thing is worse than none. At most 250 rows are kept, each once. What the service marks as closed, archived or deleted is left out. Without a name the ID shows.
 - **When it fails,** for example because the sign-in lacks the permission, the field takes a link or an ID and says so. The save never depends on the list.
 - **A pasted link** counts as the ID in it (`idInLink`), in the search of a list, in a text field and in the CLI. The form shows the ID at once, and `checkSettings` does the same for every save. So a thing that isn't on the first page can still be chosen.
-  The ID is the part after the setting's own word ("folder/163551234567"), or else the only part that looks like an ID and doesn't follow another word. When several could be it, nothing is guessed: the form and the save ask for the ID.
-  Of 26 typical links of 18 services 21 give their ID and 5 ask for it, among them Asana's old links and Airtable's. A setting that takes a link itself, such as Calendly's `group_uri`, keeps it.
-- **A connection limited to one team or project** never lists more than that.
+  The ID is the part right after the setting's own word ("folder/163551234567"), or the value of a parameter with its name. Two short words count too, because they mean one thing only: Trello's "b" for a board and ClickUp's "li" for a list.
+  Anything else could be another thing's ID, as a card's is for a board, so nothing is guessed: the form and the save ask for the ID. The links of Zoom, Typeform's public forms, Discord, Airtable and Asana's old ones are like that. Zoom and Typeform have lists to pick from.
+  A setting that takes a link itself, such as Calendly's `group_uri`, keeps it.
+- **An ID that isn't listed** can be typed in the search of a list, which offers to use it. The CLI takes one too, but when it can't read the list, it refuses a text without a digit: that is likely a name.
 
 ### Event extras
 
@@ -1403,7 +1405,7 @@ an edit by a member, the run limit, archiving the project. For each difference i
   When the lost answer was about an event whose ID Convoy has, it turns that one off. Only if Composio doesn't know the ID anymore can there be another one, so Convoy asks then.
   A row that is turned off gets `renew`, so an event that is resumed after an unclear answer is asked for again.
 - **A refusal** is stored in `error`, with Composio's own reason in quotes, as one line of at most 300 characters (`whyRefused`): "This event couldn’t be turned on. Composio says: “Board not found.”"
-  It shows above the tabs of the automation's page and in `automations get`. The settings list and `automations list` say "Its event couldn't be turned on". Both read it with the automation (`eventError`, one row by index). A paused automation shows none. It says nothing about an earlier question without an answer, except a 404: Composio doesn't have the connection anymore, so nothing is on, and Convoy forgets the ID too. An unclear answer is tried again after 30 seconds, 5 minutes and 30 minutes, and so is "too many requests" (429), which isn't a refusal.
+  It shows above the tabs of the automation's page and in `automations get`. The settings list and `automations list` say "Its event couldn't be turned on". Both read it with the automation (`eventError`, one row by index). A paused automation shows none. It says nothing about an earlier question without an answer, except a 404: Composio doesn't have the connection anymore, so nothing is on, and Convoy forgets the ID too. An unclear answer is tried again after 30 seconds, 5 minutes and 30 minutes, each up to a fifth longer, and so is "too many requests" (429), which isn't a refusal. Any save asks again, so Save works without a change while there is an error.
   The next save, also of a new name, tries again whatever isn't done: refused, unanswered, or never asked because Convoy couldn't call.
 - **The webhook.** A Composio project has one webhook subscription, whose secret signs every delivery. Convoy creates it if there is none, and otherwise reads its secret, which Composio returns in full
   (seen on 31 December 2026). One that exists stays as it is, because another

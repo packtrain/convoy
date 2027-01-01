@@ -1,3 +1,4 @@
+import { parentsOf } from "@convoy/integrations";
 import { v, type Infer } from "convex/values";
 
 export const credentialKind = v.union(v.literal("oauth"), v.literal("apiKey"));
@@ -45,13 +46,14 @@ export type SettingValue = Infer<typeof settingValue>;
 export const valueText = (value: SettingValue) => (Array.isArray(value) ? value.join(", ") : String(value));
 /** What a value of an event's setting is called: its name, with the ID when two have the same one. */
 export function choiceName(options: { id: string; name: string }[], value: SettingValue) {
-  const name = options.find(({ id }) => id === value)?.name;
+  // A setting that takes a number has its ID as one.
+  const name = Array.isArray(value) ? undefined : options.find(({ id }) => id === String(value))?.name;
   return name !== undefined && options.filter((option) => option.name === name).length > 1 ? `${name} (${value})` : name;
 }
 
 /** Where the values of a setting are stored. Those of one board's lists are next to those of another board's. */
-export function choicesKey({ name, list }: { name: string; list?: Infer<typeof settingList> }, settings: Record<string, unknown>) {
-  const given = (list?.inputs ?? []).flatMap(({ setting }) => (setting === undefined ? [] : [[setting, String(settings[setting] ?? "").trim()]]));
+export function choicesKey({ name, listTool }: { name: string; listTool?: Infer<typeof settingList> }, settings: Record<string, unknown>) {
+  const given = parentsOf(listTool).map((setting) => [setting, String(settings[setting] ?? "").trim()]);
   return given.length > 0 ? `${name}:${JSON.stringify(given)}` : name;
 }
 
@@ -80,7 +82,7 @@ export const eventSetting = v.object({
   many: v.optional(v.literal(true)),
   options: v.array(v.string()), default: v.union(v.string(), v.null()), listed: v.boolean(),
   // A setting without it takes a typed ID, also in a catalog stored before OS-3476.
-  list: v.optional(settingList),
+  listTool: v.optional(settingList),
 });
 /** One thing that an event says, by its path in the data (docs/specs/automations.md#the-fields-of-an-event). */
 export const eventField = v.object({

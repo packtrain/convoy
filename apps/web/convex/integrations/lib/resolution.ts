@@ -178,7 +178,7 @@ export async function resolveEventSource(ctx: QueryCtx, project: Doc<"projects">
   const settings = await Promise.all(Object.entries(checked.settings).map(async ([name, value]) => {
     const setting = event.settings.find((item) => item.name === name)!;
     const { label } = setting;
-    const options = setting.listed || setting.list ? (await getEventChoices(ctx, connectionId, choicesKey(setting, checked.settings)))?.options : undefined;
+    const options = setting.listed || setting.listTool ? (await getEventChoices(ctx, connectionId, choicesKey(setting, checked.settings)))?.options : undefined;
     const shown = choiceName(options ?? [], value);
     return { name, label, value, ...(shown !== undefined && { shown }) };
   }));

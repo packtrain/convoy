@@ -272,9 +272,9 @@ const oneValue = (value: SettingValue): string => {
   return /["·\p{C}]/u.test(String(value)) ? JSON.stringify(String(value)) : String(value);
 };
 
-/** "Issue created · Engineering": the event with its settings, as an admin allows it. */
+/** "Card moved · From list: Done": the event with its settings, as an admin allows it. */
 export const eventSourceName = ({ name, settings }: Pick<AutomationEventSource, "name" | "settings">) =>
-  [name, ...settings.map(({ label, value, shown }) => (shown === undefined ? `${label}: ${oneValue(value)}` : oneValue(shown)))].join(" · ");
+  [name, ...settings.map(({ label, value, shown }) => `${label}: ${oneValue(shown ?? value)}`)].join(" · ");
 
 export const automationTriggerValidator = v.object({
   kind: v.union(...AUTOMATION_TRIGGER_KINDS.map((kind) => v.literal(kind))),
