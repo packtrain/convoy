@@ -108,7 +108,7 @@ and retry re-attempts creation.
   or commit with that name wins.
   The fetch never prompts (`GIT_TERMINAL_PROMPT=0`): a missing login fails it.
   [Why the fetch failed](#why-the-fetch-failed) lists what the thread then says.
-  It skips submodules (`--no-recurse-submodules`, CLI 0.297.1+, OS-3487). Git
+  It skips submodules (`--no-recurse-submodules`, CLI 0.299.0+, OS-3487). Git
   otherwise also fetches every checked-out submodule that the new commits move,
   and one it can't reach fails the command after the base branch has arrived.
 - Location (v1, not configurable): sibling folder
@@ -967,7 +967,7 @@ OS-3401). The failure card splits it there, so an older web app shows it too.
 - Anything else keeps git's line alone: a deleted base branch (above), a
   certificate or host key git doesn't trust, a 5xx answer.
 
-**A dropped connection gets one more try** (CLI 0.297.1+, OS-3487). When the
+**A dropped connection gets one more try** (CLI 0.299.0+, OS-3487). When the
 remote resets or closes the connection, before it answers or midway through the
 download, the CLI runs the fetch again at once, with its own 2 minutes. Nobody
 is there to press Retry for a thread an automation or a recurring task started.
