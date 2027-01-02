@@ -641,6 +641,8 @@ under **Integrations**, after **Do**. Only an automation that starts a thread an
   (`requirePerson`). An agent acts with its user's access and could otherwise allow itself.
 - **What the admin saw.** `automationTools.get` gives a `review`, made of the number of the automation's rule and the rows on its list.
   Saving sends it back, and the server refuses another one. So an edit by someone else while the page is open allows nothing.
+  The admin's own clicks change it too. `confirmTools` returns the new one, so an edit after Allow still saves. After a save that worked the page takes no more input until the
+  list of automations is there, because a second save would say what the page showed before the first.
 - **A tool that can delete or overwrite** has a red badge in the dialog. The row stores that the admin knew. A tool that becomes
   destructive later is no longer covered. The next call takes it off the list and asks.
 - **Who writes in those threads.** The member the automation runs as can write in them like in any thread of theirs, and the agent can then use

@@ -3,7 +3,7 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useState } from "react";
+import { startTransition, useState } from "react";
 import type { Editor } from "@tiptap/core";
 import { TRIGGER_CATALOG } from "@/convex/lib/contracts/automations";
 import { DEV_SETTINGS } from "@/lib/dev-mode/constants";
@@ -87,7 +87,8 @@ vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
   useCliProfiles: () => ({ profiles: [{ _id: "profile_1", paths: live.paths }], isLoading: false }),
 }));
 // The real navigation, so a tab is in the address.
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => "/o/acme/WEB/settings/automations/auto_1" }));
+const pushMock = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: pushMock, replace: vi.fn() }), usePathname: () => "/o/acme/WEB/settings/automations/auto_1" }));
 vi.mock("@/components/blocks/thread/stored-thread-composer", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   StoredThreadComposer: function StoredThreadComposer({ value, onChange, promptReplacement, seedKey, variables }: { variables?: object | null; value: { text: string }; onChange: (next: object) => void; promptReplacement?: React.ReactNode; seedKey: string }) {
@@ -223,6 +224,25 @@ describe("AutomationSettingsPage", () => {
     expect(screen.getByText(rule)).toBeTruthy();
     if (template === "plan-tasks") expect(screen.getByTestId("composer-prompt").textContent).toContain("plan");
     expect(createMock).not.toHaveBeenCalled();
+  });
+
+  // Closest: the rename above, whose page is gone at once after the save.
+  test("after a save that worked, nothing more can be saved while the next page loads", async () => {
+    live.automation = stored;
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    let arrive = () => {};
+    pushMock.mockImplementationOnce(() => startTransition(() => new Promise<void>((resolve) => void (arrive = resolve))));
+    const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
+    fireEvent.click(screen.getByLabelText("Background thread"));
+    fireEvent.click(save);
+    await waitFor(() => expect(pushMock).toHaveBeenCalled());
+    await act(async () => {});
+    // It would say what the page showed before this save, and Convoy would refuse it.
+    expect([save.disabled, save.closest("[inert]") !== null]).toEqual([true, true]);
+    fireEvent.click(save);
+    expect(updateMock).toHaveBeenCalledTimes(1);
+    await act(async () => arrive());
+    expect(save.disabled).toBe(false);
   });
 
   test("a new automation shows no errors until Create, which names what is missing and sends nothing", async () => {
@@ -1171,8 +1191,16 @@ describe("AutomationSettingsPage", () => {
       };
       open();
       expect(screen.getByRole("alert").textContent).toBe("This automation doesn’t start on Linear events until you allow it.Allow");
+      confirmMock.mockResolvedValueOnce("3.a.b");
       fireEvent.click(row("Allow"));
       await waitFor(() => expect(confirmMock).toHaveBeenLastCalledWith({ automationId: "auto_1", review: "3.a" }));
+      await act(async () => {});
+      // The admin's own click changed what the page is for, so an edit after it still saves.
+      fireEvent.click(screen.getByLabelText("Background thread"));
+      fireEvent.click(row("Save"));
+      await waitFor(() => expect(updateMock).toHaveBeenLastCalledWith(expect.objectContaining({ review: "3.a.b" })));
+      fireEvent.click(screen.getByLabelText("Background thread"));
+      updateMock.mockClear();
       expect(screen.getByText("1,280 events this month")).toBeTruthy();
       // Without the list its ID can still be typed. Looking at it changes nothing.
       await waitFor(() => expect(screen.getByLabelText("Team").textContent).toBe("Design"));

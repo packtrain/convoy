@@ -3907,7 +3907,9 @@ test("an event that no admin allowed starts nothing, and an edit by a member sto
   expect([await state(automationId), await cards()]).toEqual(["waiting", []]);
   const { review } = (await asUser.query(automationTools.get, { automationId }))!;
   await expect(as.mutation(automations.confirmTools, { automationId, review })).rejects.toThrow();
-  await asUser.mutation(automations.confirmTools, { automationId, review });
+  // Allowing it changes what the page is for, so it says what that is now. An edit after it still saves.
+  const allowed = await asUser.mutation(automations.confirmTools, { automationId, review });
+  expect([allowed !== review, allowed]).toEqual([true, (await asUser.query(automationTools.get, { automationId }))!.review]);
   await settle();
   expect([await state(automationId), upserts().length]).toEqual(["on", 1]);
   const [source] = await sources();

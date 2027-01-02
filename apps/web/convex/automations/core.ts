@@ -639,8 +639,8 @@ export const noteEdit = internalMutation({
 /** An admin's one click that lets a changed automation use its tools again, for the `review` they saw. It takes no API key. */
 export const confirmTools = mutation({
   args: { automationId: v.id("automations"), review: v.string() },
-  returns: v.null(),
-  handler: async (ctx, args): Promise<null> => ctx.runMutation(internal.integrations.automationTools.save, args),
+  returns: v.string(),
+  handler: async (ctx, args): Promise<string> => ctx.runMutation(internal.integrations.automationTools.save, args),
 });
 
 /** The integrations' side saved the list for what the automation does now, its rule `from`. Threads that started from an earlier rule don't get it. */

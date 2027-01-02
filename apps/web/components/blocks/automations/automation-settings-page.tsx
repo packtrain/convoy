@@ -2,7 +2,7 @@
 
 import { usePrecheckFields } from "@/components/blocks/thread/precheck-fields";
 
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { eventChoice, readsOutsiders } from "@convoy/integrations";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -227,9 +227,10 @@ function AutomationForm({
       startThread: task ? thread !== undefined : false,
       // Only a saved thread has a worktree preference the rescan guard protects.
       hadThread: (thread ?? guide) !== undefined,
-      review: toolList?.review,
     };
   });
+  // What the page shows, for Convoy to compare when an admin allows something. Their own click on Allow moves it on.
+  const [review, setReview] = useState(toolList?.review);
   const [name, setName] = useState(initial.name);
   const [triggerKind, setTriggerKind] = useState<AutomationTriggerKind>(initial.triggerKind);
   // Set exactly while the Trigger is a connection's event.
@@ -278,6 +279,8 @@ function AutomationForm({
   // Bumped when an agent seeds the prompt: the editor owns the text otherwise.
   const [composerKey, setComposerKey] = useState(0);
   const [saving, setSaving] = useState(false);
+  // True until the next page is there. A second save would say what this page showed before the first.
+  const [leaving, startLeaving] = useTransition();
   // Errors wait for the first Save, as GitHub's and Linear's forms do (UXR OS-2801).
   const [attempted, setAttempted] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -390,7 +393,7 @@ function AutomationForm({
     ? name.trim() !== initial.name || triggerKind !== initial.triggerKind || source !== undefined || conditions.length > 0 || keptOutsideAuthors || actionKind !== initial.actionKind || taskChanged || threadChanged || toolsChanged
     : !unchanged;
   // A Save in flight navigates on its own.
-  const leaveGuard = useUnsavedChangesGuard(!readOnly && !saving && edited);
+  const leaveGuard = useUnsavedChangesGuard(!readOnly && !saving && !leaving && edited);
   const viewerUser = viewer ? { name: viewer.name, avatarUrl: viewer.avatarUrl } : null;
   const runAsUser = !automation || actionChanged || triggerChanged ? (viewerUser ?? automation?.actingUser ?? null) : automation.actingUser;
 
@@ -475,7 +478,7 @@ function AutomationForm({
         await update({
           ...approval,
           automationId: automation._id,
-          ...(ruleEdited ? { review: initial.review } : {}),
+          ...(ruleEdited ? { review } : {}),
           ...(nameChanged ? { name } : {}),
           ...(triggerChanged ? { trigger } : {}),
           ...(actionChanged ? { actions: actions() } : {}),
@@ -484,7 +487,7 @@ function AutomationForm({
       } else {
         await create({ projectId, name, trigger, actions: actions(), ...approval, ...(projectRun ? { runAs: "project" as const } : {}) });
       }
-      navigation.push(listHref);
+      startLeaving(() => navigation.push(listHref));
     } catch (error) {
       showConvexErrorToast(error, "Could not save the automation");
     } finally {
@@ -505,10 +508,12 @@ function AutomationForm({
   const confirmTools = useMutation(api.automations.core.confirmTools);
   const [confirming, setConfirming] = useState(false);
   const confirmList = async () => {
-    if (!automation || initial.review === undefined) return;
+    if (!automation || review === undefined) return;
     setConfirming(true);
     try {
-      await confirmTools({ automationId: automation._id, review: initial.review });
+      const next = await confirmTools({ automationId: automation._id, review });
+      // A Convoy from before OS-3476 says nothing.
+      if (next) setReview(next);
     } catch (error) {
       showConvexErrorToast(error, "Could not approve the edit");
     } finally {
@@ -542,7 +547,7 @@ function AutomationForm({
   // An edit since the page opened isn't in the form, so Convoy would refuse to approve it.
   const approve = (label: string) => {
     if (!canEditProject) return null;
-    if (toolList?.review !== initial.review)
+    if (toolList?.review !== review)
       return (
         <Button size="sm" variant="outline" onClick={leaveGuard.reload}>
           Reload
@@ -920,7 +925,7 @@ function AutomationForm({
         <Button variant="outline" asChild>
           <AppLink href={listHref}>Cancel</AppLink>
         </Button>
-        <Button disabled={readOnly || saving || (unchanged && !canRetry) || (startsThread && check.invalid) || (usesComposer && (actionChanged || triggerChanged) && profilesLoading)} onClick={() => void save()}>
+        <Button disabled={readOnly || saving || leaving || (unchanged && !canRetry) || (startsThread && check.invalid) || (usesComposer && (actionChanged || triggerChanged) && profilesLoading)} onClick={() => void save()}>
           {automation ? "Save" : "Create automation"}
         </Button>
       </SettingsActions>
@@ -928,7 +933,7 @@ function AutomationForm({
   );
 
   return (
-    <SettingsPageContainer className={FORM_CLASS}>
+    <SettingsPageContainer className={FORM_CLASS} inert={leaving}>
       <SettingsPageHeader
         title={automation ? automation.name : "New automation"}
         description={`${ruleInWords(triggerKind, actionKinds, conditions, repositoryNames ?? undefined, source)}.`}
