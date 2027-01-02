@@ -250,8 +250,11 @@ export type AutomationCondition = Infer<typeof automationConditionValidator>;
 /** An event's value for each field: a list for the picked fields, the text for title and description. */
 export type AutomationFieldValues = Partial<Record<string, readonly string[] | string>>;
 
-/** One value of an event's settings. `shown`: the name of what an ID stands for, as the service gave it. */
-export const eventSettingValue = v.object({ name: v.string(), label: v.string(), value: settingValue, shown: v.optional(v.string()) });
+/**
+ * One value of an event's settings. `shown`: the name of what an ID stands for, as the service gave it. `chosen`: this save names it, which only a client says
+ * and nothing stores (docs/specs/connectors.md#settings-that-belong-to-another).
+ */
+export const eventSettingValue = v.object({ name: v.string(), label: v.string(), value: settingValue, shown: v.optional(v.string()), chosen: v.optional(v.boolean()) });
 
 /** The event of a connection that starts the automation. The server fills in every name and the version (docs/specs/connectors.md#events). */
 export const automationEventSourceValidator = v.object({

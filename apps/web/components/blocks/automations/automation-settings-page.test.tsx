@@ -937,7 +937,7 @@ describe("AutomationSettingsPage", () => {
     // Closest: the test above, whose team doesn't depend on another setting.
     test("a list of a board is picked after its board, and goes when the board changes", async () => {
       const list = (tool: string, inputs: object[] = []) => ({ listTool: { tool, inputs } });
-      const moved = happens("MOVED", "Card moved", [setting("board_id", { label: "Board", ...list("BOARDS") }), setting("list_id", { label: "List", required: false, ...list("LISTS", [{ name: "idBoard", setting: "board_id" }]) }), setting("note", { label: "Note", required: false })]);
+      const moved = happens("MOVED", "Card moved", [setting("board_id", { label: "Board", ...list("BOARDS") }), setting("list_id", { label: "List", required: false, ...list("LISTS", [{ name: "idBoard", setting: "board_id" }]) }), setting("card_id", { label: "Card", required: false }), setting("note", { label: "Note", required: false })]);
       events.list.mockResolvedValue([{ connectionId: "conn_t", name: "Acme Trello", provider: "trello", service: "Trello", outsiders: false, events: [moved] }]);
       const answers: Record<string, { id: string; name: string }[]> = { b1: [{ id: "l1", name: "Doing" }], b2: [{ id: "l2", name: "Ready" }] };
       events.choices.mockReset().mockImplementation(async ({ setting: name, settings }) => (name === "board_id" ? [{ id: "b1", name: "Roadmap" }, { id: "b2", name: "Website" }] : answers[settings.board_id]));
@@ -954,16 +954,20 @@ describe("AutomationSettingsPage", () => {
       expect([field().textContent, field().disabled]).toEqual(["Choose a board first", true]);
       await pick("Board", "Roadmap");
       await pick("List", "Doing");
+      // A card is on a board too, though nothing lists the cards.
+      const card = () => screen.getByLabelText<HTMLInputElement>("Card");
+      fireEvent.change(card(), { target: { value: "c1" } });
       // The same board again changes nothing. Another one has other lists.
       await pick("Board", "Roadmap");
-      expect(field().textContent).toBe("Doing");
+      expect([field().textContent, card().value]).toEqual(["Doing", "c1"]);
       await pick("Board", "Website");
+      expect(card().value).toBe("");
       expect([field().textContent, field().disabled]).toEqual(["Choose…", false]);
       await pick("List", "Ready");
       expect(events.choices.mock.calls.flatMap(([{ setting: name, settings }]) => (name === "list_id" ? [settings] : []))).toEqual([{ board_id: "b1" }, { board_id: "b2" }]);
       fireEvent.click(row("Save"));
       await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
-      expect(updateMock.mock.calls[0][0].trigger.source.settings.map(({ name, value }: { name: string; value: string }) => [name, value])).toEqual([["note", "hi"], ["board_id", "b2"], ["list_id", "l2"]]);
+      expect(updateMock.mock.calls[0][0].trigger.source.settings.map(({ name, value, chosen }: { name: string; value: string; chosen?: boolean }) => [name, value, chosen])).toEqual([["note", "hi", undefined], ["board_id", "b2", true], ["list_id", "l2", true]]);
     });
 
     // Closest: "conditions picked from the options, or typed…", which has the same picker.
@@ -992,21 +996,21 @@ describe("AutomationSettingsPage", () => {
 
     // Closest: the test above, which picks what the list has.
     test("a pasted link fills in the ID, in the search of a list and in a text field", async () => {
-      const listTool = { tool: "FORMS", inputs: [] };
-      const sent = happens("SENT", "Form sent", [setting("form_id", { label: "Form", listTool }), setting("folder_id", { label: "Folder" }), setting("note", { label: "Note" })]);
-      events.list.mockResolvedValue([{ connectionId: "conn_t", name: "Acme Forms", provider: "typeform", service: "Typeform", outsiders: false, events: [sent] }]);
+      const listTool = { tool: "BOARDS", inputs: [] };
+      const sent = happens("MOVED", "Card moved", [setting("board_id", { label: "Board", listTool }), setting("to_board_id", { label: "To board" }), setting("card_id", { label: "Card" }), setting("note", { label: "Note" })]);
+      events.list.mockResolvedValue([{ connectionId: "conn_t", name: "Acme Trello", provider: "trello", service: "Trello", outsiders: false, events: [sent] }]);
       events.choices.mockReset().mockResolvedValue([{ id: "x2DfMTz9", name: "Feedback" }, { id: "b2", name: "Website x2D4" }]);
-      live.automation = { ...stored, trigger: { kind: "connection.event", conditions: [], source: { connectionId: "conn_t", provider: "typeform", service: "Typeform", event: "SENT", name: "Form sent", version: "7", settings: [] } } };
+      live.automation = { ...stored, trigger: { kind: "connection.event", conditions: [], source: { connectionId: "conn_t", provider: "trello", service: "Trello", event: "MOVED", name: "Card moved", version: "7", settings: [] } } };
       render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
       const search = async (text: string) => {
-        if (!screen.queryByPlaceholderText("Search or paste a link...")) fireEvent.click(await screen.findByLabelText("Form"));
+        if (!screen.queryByPlaceholderText("Search or paste a link...")) fireEvent.click(await screen.findByLabelText("Board"));
         fireEvent.change(await screen.findByPlaceholderText("Search or paste a link..."), { target: { value: text } });
       };
       // One that is listed has its name. Another one has its ID.
-      await search("https://admin.typeform.com/form/x2DfMTz9/create");
+      await search("https://trello.com/b/x2DfMTz9/plan");
       expect(await screen.findByRole("button", { name: "Feedback" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Website x2D4" })).toBeNull();
-      await search("https://form.typeform.com/help");
+      await search("https://trello.com/c/x2DfMTz9");
       expect(screen.getByText("This link doesn’t show clearly which ID it is. Enter the ID.")).toBeTruthy();
       await search("Feedbak");
       expect(screen.getByText("Nothing found.")).toBeTruthy();
@@ -1018,18 +1022,18 @@ describe("AutomationSettingsPage", () => {
       expect(screen.getByRole("button", { name: "Use ID “x2D”" })).toBeTruthy();
       await search("Feed back");
       expect(screen.queryByRole("button", { name: /Use ID/ })).toBeNull();
-      await search("https://admin.typeform.com/form/Qr7sTUv8/create");
+      await search("https://trello.com/b/Qr7sTUv8/plan");
       fireEvent.click(await screen.findByRole("button", { name: "Use ID “Qr7sTUv8”" }));
-      await waitFor(() => expect(screen.getByLabelText("Form").textContent).toBe("Qr7sTUv8"));
+      await waitFor(() => expect(screen.getByLabelText("Board").textContent).toBe("Qr7sTUv8"));
 
-      const folder = screen.getByLabelText<HTMLInputElement>("Folder");
-      expect([folder.placeholder, screen.getByLabelText<HTMLInputElement>("Note").placeholder]).toEqual(["Paste a link or an ID", ""]);
-      fireEvent.change(folder, { target: { value: "https://app.box.com/home" } });
+      const other = screen.getByLabelText<HTMLInputElement>("To board");
+      expect([other.placeholder, ...["Card", "Note"].map((name) => screen.getByLabelText<HTMLInputElement>(name).placeholder)]).toEqual(["Paste a link or an ID", "Enter an ID", ""]);
+      fireEvent.change(other, { target: { value: "https://trello.com/boards" } });
       expect(screen.getByText("This link doesn’t show clearly which ID it is. Enter the ID.")).toBeTruthy();
-      fireEvent.paste(folder, { clipboardData: { getData: () => "https://app.box.com/folder/163551234567" } });
-      expect(folder.value).toBe("163551234567");
+      fireEvent.paste(other, { clipboardData: { getData: () => "https://trello.com/b/TsEwXyZa/plan" } });
+      expect(other.value).toBe("TsEwXyZa");
       // A text that takes no ID keeps its link.
-      fireEvent.paste(screen.getByLabelText("Note"), { clipboardData: { getData: () => "https://app.box.com/folder/163551234567" } });
+      fireEvent.paste(screen.getByLabelText("Note"), { clipboardData: { getData: () => "https://trello.com/b/TsEwXyZa/plan" } });
       expect(screen.getByLabelText<HTMLInputElement>("Note").value).toBe("");
     });
 

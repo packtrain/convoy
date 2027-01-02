@@ -10,12 +10,23 @@ import type { Resource } from "./index.ts";
 export type SettingList = { tool: string; inputs: { name: string; value?: string | number; setting?: string }[] };
 /** The settings that have to be chosen first. */
 export const parentsOf = (list?: SettingList | null) => (list?.inputs ?? []).flatMap(({ setting }) => setting ?? []);
+/**
+ * The settings that say where this one is, as a list is on a board: after a change of theirs its value means something else. They are what its list is read
+ * with. An ID that nothing lists belongs to the required ones, as a sheet's does to its spreadsheet.
+ */
+export function belongsTo({ name, required, listed, listTool }: Chosen, settings: Chosen[]): string[] {
+  if (listTool || listed || !isIdName(name)) return parentsOf(listTool);
+  return settings.filter((other) => other.name !== name && other.required && isIdName(other.name) && (!required || other.listed || other.listTool)).map((other) => other.name);
+}
+type Chosen = Pick<EventSetting, "name" | "required" | "listed" | "listTool">;
 type ListTool = Pick<CatalogTool, "slug" | "description" | "effect" | "paid" | "deprecated" | "input"> & { listsIds: boolean };
 
 const isId = (key: string) => idWords.has(joined(key));
 
 /** Words in a tool's name that say nothing about what it lists. */
 const filler = new Set("list get find search fetch retrieve query all many multiple info by me my the of for in a id user member members accessible authorized available visible".split(" "));
+/** Right after the noun these are what it lists: "groups members" are members. */
+const people = /^(users?|members?)$/;
 /** A tool with one of these only reads too, but not what there is to choose from. */
 const isOther = (word: string) => /^(archived?|deleted|trashed|changes?|delta|count|batch|export|download)$/.test(word);
 const plural = (word: string) => (/[^aeiou]y$/.test(word) ? `${word.slice(0, -1)}ies` : /(s|x|ch|sh)$/.test(word) ? `${word}es` : `${word}s`);
@@ -96,7 +107,7 @@ export function findList(service: string, { name }: Pick<EventSetting, "name">, 
     const extra = (words: string[]) => words.filter((word) => !filler.has(word) && !said.has(word) && !own.includes(word)).length;
     const given = inputs.filter(({ setting }) => setting).length;
     // "Shared drives" are drives. "Users settings" are no users.
-    if (extra(named.rest) > 1 || extra(named.after) > 0) return [];
+    if (extra(named.rest) > 1 || extra(named.after) > 0 || people.test(named.after[0] ?? "")) return [];
     return [{ list: { tool: tool.slug, inputs: [...inputs, ...toPageSize(properties)] }, rank: [-given, extra(named.rest), exact ? 0 : 1, named.rest.length, tool.slug.length] }];
   });
   found.sort((a, b) => a.rank.map((value, index) => value - b.rank[index]).find((difference) => difference !== 0) ?? (a.list.tool < b.list.tool ? -1 : 1));
@@ -104,15 +115,11 @@ export function findList(service: string, { name }: Pick<EventSetting, "name">, 
 }
 
 const isOver = (key: string) => /^(is_)?(closed|archived|deleted|trashed|hidden)$/.test(joined(key));
-/** Who made it, or what it's in, has a name of its own. */
-const isAside = (key: string) => /(^|_)(by|owner|creator|author|user|parent|workspace|team|organization)$/.test(joined(key));
-
-/** The name of a thing, also where the service keeps it one level down or has its own word for it. */
-function toName(row: Fields): string | null {
-  const own = (item: Fields) => plainText(item[nameOf(item, (value) => plainText(value) !== null) ?? "topic"]);
-  const nested = () => Object.entries(row).filter(([key]) => !isAside(key)).map(([, value]) => own(inner(value))).find((name) => name !== null);
-  const other = () => Object.entries(row).filter(([key]) => /_name$/.test(joined(key)) && !isAside(joined(key).replace(/_name$/, ""))).map(([, value]) => plainText(value)).find((name) => name !== null);
-  return own(row) ?? nested() ?? other() ?? null;
+/** What a thing is called: its own name, never that of something next to it. YouTube keeps it in "snippet", and two services have another word for it. */
+function toName(row: Fields, noun: string): string | null {
+  const own = (item: Fields) => plainText(item[nameOf(item, (value) => plainText(value) !== null) ?? ""]);
+  const other = () => Object.keys(row).filter((key) => [`${noun}_name`, "topic", "verified_name"].includes(joined(key))).map((key) => plainText(row[key])).find((name) => name !== null);
+  return own(row) ?? own(inner(row.snippet)) ?? other() ?? null;
 }
 
 /** Monday's groups are in `raw_response.data.boards[].groups[]`. */
@@ -135,22 +142,14 @@ export function readRows(answer: unknown, setting: string): Resource[] | null {
     const open = list.map(inner).filter((row) => !Object.entries(row).some(([key, value]) => isOver(key) && value === true));
     const rows = open.flatMap((row) => {
       const id = idOf(row);
-      return id === null || id.length > 500 ? [] : [[id, { id, name: (toName(row) ?? id).slice(0, 200) }] as const];
+      return id === null || id.length > 500 ? [] : [[id, { id, name: (toName(row, noun.at(-1)!) ?? id).slice(0, 200) }] as const];
     });
     return [...new Map(rows).values()].slice(0, largestPage);
   };
   let level = [{ key: "", value: answer, inList: false, inRows: false, inFound: false }];
-  const others: { key: string; value: unknown[] }[] = [];
+  let lists: (Omit<(typeof level)[number], "value"> & { value: unknown[]; depth: number })[] = [];
   for (let depth = 0; depth < deepest; depth++) {
-    const lists = level.flatMap(({ value, ...item }) => (Array.isArray(value) ? [{ ...item, value: value as unknown[] }] : []));
-    // Inside rows that could be it already, only the exact name counts, and then nothing says which of the two it is.
-    const exact = lists.filter(({ key }) => key !== "" && isExact(key));
-    const named = exact.length > 0 ? exact : lists.filter(({ key, inFound }) => key !== "" && !inFound && isNamed(key));
-    if (named.length > 0) {
-      const rows = named.flatMap(({ value }) => value);
-      return named.some(({ inFound }) => inFound) || (rows.length > 0 && !hasIds(rows)) ? null : toRows(rows);
-    }
-    others.push(...lists.filter(({ value, inList, inRows }) => !inRows && (value.length === 0 ? !inList : hasIds(value))));
+    lists = lists.concat(level.flatMap((item) => (Array.isArray(item.value) ? [{ ...item, value: item.value as unknown[], depth }] : [])));
     level = level.flatMap(({ key, value, inList, inRows, inFound }) => {
       if (!Array.isArray(value)) return Object.entries(inner(value)).map(([name, item]) => ({ key: name, value: item, inList, inRows, inFound }));
       // Under "value" the rows are probably what was asked for. Under "boards" the groups may still come.
@@ -158,6 +157,16 @@ export function readRows(answer: unknown, setting: string): Resource[] | null {
       return value.map((item: unknown) => ({ key: "", value: item, inList: true, inRows: inRows || isRows, inFound: inFound || (isRows && container.test(joined(key))) }));
     });
   }
+  // Inside rows that could be it already, only the exact name counts, and then nothing says which of the two it is.
+  const exact = lists.filter(({ key }) => isExact(key));
+  const named = exact.length > 0 ? exact : lists.filter(({ key, inFound }) => !inFound && isNamed(key));
+  if (named.length > 0) {
+    // A group can have groups of its own.
+    const first = named.filter(({ depth }) => depth === named[0].depth);
+    const rows = first.flatMap(({ value }) => value);
+    return first.some(({ inFound }) => inFound) || (rows.length > 0 && !hasIds(rows)) ? null : toRows(rows);
+  }
+  const others = lists.filter(({ value, inList, inRows }) => !inRows && (value.length === 0 ? !inList : hasIds(value)));
   const plain = others.filter(({ key }) => container.test(joined(key)));
   const full = others.filter(({ value }) => value.length > 0);
   const [found, second] = plain.length > 0 ? plain : full.length > 0 ? full : others.slice(0, 1);

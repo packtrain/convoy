@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { eventExtras } from "./event-extras.ts";
-import { findList, listsIds, readRows } from "./event-choices.ts";
+import { belongsTo, findList, listsIds, readRows } from "./event-choices.ts";
 import {
   checkSettings,
   composio,
@@ -592,23 +592,24 @@ test("a service's events come from the catalog alone, also for a service that Co
   // Customers write issues and comments in Jira, and anyone with the link fills in a form of the others.
   for (const service of ["jira", "airtable", "asana", "clickup", "monday"]) assert.equal(readsOutsiders(service), true, service);
 
-  assert.deepEqual(checkSettings(events[0], { orb_id: " o1 ", loud: "true", limit: "7", colour: "" }), { settings: { limit: 7, loud: true, orb_id: "o1" } });
+  assert.deepEqual(checkSettings("zorb", events[0], { orb_id: " o1 ", loud: "true", limit: "7", colour: "" }), { settings: { limit: 7, loud: true, orb_id: "o1" } });
   for (const [given, problem] of [[{}, "Orb is required"], [{ orb_id: "1", nope: 1 }, 'no setting "nope"'], [{ orb_id: "1", limit: "1.5" }, "whole number"], [{ orb_id: "1", colour: "pink" }, "red, blue"], [{ orb_id: "1", loud: "loud" }, "true or false"], [{ orb_id: "1", limit: [] }, "one value"], [{ orb_id: ["1"] }, "one value"], [{ orb_id: "1", limit: "9007199254740993" }, "whole number"]])
-    assert.ok(checkSettings(events[0], given).problem.includes(problem), problem);
+    assert.ok(checkSettings("zorb", events[0], given).problem.includes(problem), problem);
 
   // Several values, in one order, so two automations with the same ones share the event. The CLI sends them as one text.
   const marked = events.at(-1);
   assert.deepEqual(marked.settings.map(({ name, kind, many, options, default: preset }) => [name, kind, many, options, preset]), [["hunters", "choice", true, ["me", "my_team"], null], ["parts", "text", true, [], "Rim, Core"]]);
-  assert.deepEqual(checkSettings(marked, { hunters: ["my_team", "me", "me"], parts: " Rim,, Core " }), { settings: { hunters: ["me", "my_team"], parts: ["Core", "Rim"] } });
-  assert.deepEqual(checkSettings(marked, { hunters: "me", parts: [] }), { settings: { hunters: ["me"] } });
+  assert.deepEqual(checkSettings("zorb", marked, { hunters: ["my_team", "me", "me"], parts: " Rim,, Core " }), { settings: { hunters: ["me", "my_team"], parts: ["Core", "Rim"] } });
+  assert.deepEqual(checkSettings("zorb", marked, { hunters: "me", parts: [] }), { settings: { hunters: ["me"] } });
   for (const [given, problem] of [[{ hunters: [" "] }, "Hunters is required"], [{ hunters: ["you"] }, "me, my_team"], [{ hunters: ["me", 1] }, "texts"], [{ hunters: "me", parts: ["x".repeat(300), "y".repeat(300)] }, "500 characters"]])
-    assert.ok(checkSettings(marked, given).problem?.includes(problem), problem);
+    assert.ok(checkSettings("zorb", marked, given).problem?.includes(problem), problem);
 
   // A link counts as the ID in it. Without a clear one the person has to give it.
-  const link = "https://zorb.test/orbs/1234/find";
-  assert.deepEqual(checkSettings(events[0], { orb_id: link }), { settings: { orb_id: "1234" } });
-  assert.equal(checkSettings(events[0], { orb_id: "https://zorb.test/home" }).problem, "Orb needs its ID. This link doesn’t show clearly which one that is.");
-  assert.deepEqual(checkSettings({ settings: [{ ...events[0].settings[0], name: "group_uri" }] }, { group_uri: link }), { settings: { group_uri: link } });
+  const link = "https://trello.com/b/TsEwXyZa/plan";
+  const board = (name) => ({ settings: [{ ...events[0].settings[0], name, label: "Board" }] });
+  assert.deepEqual(checkSettings("trello", board("board_id"), { board_id: link }), { settings: { board_id: "TsEwXyZa" } });
+  assert.equal(checkSettings("zorb", board("board_id"), { board_id: link }).problem, "Board needs its ID. This link doesn’t show clearly which one that is.");
+  assert.deepEqual(checkSettings("trello", board("board_uri"), { board_uri: link }), { settings: { board_uri: link } });
 
   // The extras only add to what the catalog says. "Team" is what a person calls it.
   const { events: linear } = await composio("demo_acme_1", composioFixture).events({ slug: "linear", name: "Linear" });
@@ -652,7 +653,7 @@ test("a setting that takes an ID gets the service's own tool that lists what it 
     sky_id: undefined, glow: undefined,
   });
   // A word after the noun makes it about something else, and equal tools don't depend on Composio's order.
-  for (const slug of ["LIST_ORBS_SETTINGS", "GET_RINGS_ORBS_STICKERS_BY_ID_RING"]) assert.equal((await read([tool(slug, slug.endsWith("RING") ? ["ring_id"] : [])], ["orb_id", "ring_id"])).lists.orb_id, undefined, slug);
+  for (const slug of ["LIST_ORBS_SETTINGS", "LIST_ORBS_MEMBERS", "LIST_ORBS_USERS", "GET_RINGS_ORBS_STICKERS_BY_ID_RING"]) assert.equal((await read([tool(slug, slug.endsWith("RING") ? ["ring_id"] : [])], ["orb_id", "ring_id"])).lists.orb_id, undefined, slug);
   for (const order of [["FIND_ORBS", "LIST_ORBS"], ["LIST_ORBS", "FIND_ORBS"]]) assert.equal((await read(order.map((slug) => tool(slug)), ["orb_id"])).lists.orb_id.tool, "ZORB_FIND_ORBS");
   // Settings that wait for each other could never be filled in, so their IDs are typed.
   assert.deepEqual((await read([tool("LIST_ORBS", ["ring_id"]), tool("LIST_RINGS", ["orb_id"])], ["orb_id", "ring_id"])).lists, { orb_id: undefined, ring_id: undefined });
@@ -734,8 +735,10 @@ test("the values of a setting are the list that its name says, or the only one, 
   const names = (data, setting = "orb_id") => readRows(data, setting)?.map(({ id, name }) => [id, name]) ?? null;
   assert.deepEqual(names([{ id: "b1", name: "Roadmap", closed: false }, { id: "b2", name: "Old", closed: true }, { id: "b3", name: " " }]), [["b1", "Roadmap"], ["b3", "b3"]]);
   assert.deepEqual(names({ _links: [{ rel: "self" }], count: 1, lists: [{ gid: 7, title: "Seven" }, { gid: "8", displayName: "Eight", is_archived: true }] }), [["7", "Seven"]]);
-  // YouTube keeps the title apart, WhatsApp has a word of its own for it, and who made something isn't its name.
-  assert.deepEqual(names({ items: [{ id: "p1", created_by: { name: "Sam" }, snippet: { title: "Talks" } }, { id: "n1", verified_name: "Acme" }, { Id: "s1", Title: "Files" }, { id: "x", created_by: { name: "Sam" } }] }), [["p1", "Talks"], ["n1", "Acme"], ["s1", "Files"], ["x", "x"]]);
+  // YouTube keeps the title apart, and WhatsApp has a word of its own for it.
+  assert.deepEqual(names({ items: [{ id: "p1", created_by: { name: "Sam" }, snippet: { title: "Talks" } }, { id: "n1", verified_name: "Acme" }, { id: "m1", topic: "Standup" }, { Id: "s1", Title: "Files" }] }), [["p1", "Talks"], ["n1", "Acme"], ["m1", "Standup"], ["s1", "Files"]]);
+  // What something next to it is called isn't its name. Then its ID shows.
+  assert.deepEqual(names({ groups: [{ id: "g1", group_name: "Top", board: { id: "b1", name: "Billing" } }, { id: "g2", assignee: { id: "u1", name: "Alex" } }, { id: "g3", board_name: "Billing", last_name: "Sam" }] }, "group_id"), [["g1", "Top"], ["g2", "g2"], ["g3", "g3"]]);
 
   // Each group is in a board, which has an ID too.
   const boards = { raw: { data: { boards: [{ id: "b1", name: "Roadmap", owners: [{ id: "u1", name: "Sam" }], groups: [{ id: "g1", title: "Top" }] }] } } };
@@ -752,6 +755,10 @@ test("the values of a setting are the list that its name says, or the only one, 
   // The same name comes before one that ends like it.
   assert.deepEqual(names({ groups: [{ group_id: "g1" }], userGroups: [{ id: "ug1", name: "Admins" }] }, "group_id"), null);
   assert.deepEqual(names({ userGroups: [{ id: "ug1", name: "Admins" }], groups: [{ id: "g1", name: "Top" }] }, "group_id"), [["g1", "Top"]]);
+  // However deep it is.
+  assert.deepEqual(names({ userGroups: [{ id: "u1", name: "Admins" }], data: { groups: [{ id: "g1", title: "Top" }] } }, "group_id"), [["g1", "Top"]]);
+  // A group can be in a group.
+  assert.deepEqual(names({ data: { groups: [{ id: "g1", title: "Top", groups: [{ id: "g2", title: "Inner" }] }] } }, "group_id"), [["g1", "Top"]]);
   // The setting's own kind of ID first, in whichever order the service has them.
   assert.deepEqual(names([{ uri: "zorb:1", gid: "g1", id: "1", name: "One" }]), [["1", "One"]]);
   assert.deepEqual(names([{ uri: "zorb:1", id: "1", gid: "g1", name: "One" }], "orb_gid"), [["g1", "One"]]);
@@ -1003,70 +1010,71 @@ test("Convoy uses the account's webhook as it is, and refuses one in another for
 });
 
 // Closest: the settings in "a service's events…", which has one link. These are the shapes of real ones.
-test("the ID in a service's link is the one after the word for what the setting takes, and never another thing's", () => {
-  const sheet = "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms";
-  const channel = "19:18447588c5144340862622317c9d8187@thread.tacv2";
+test("a link gives an ID only where it has the known form of the service's links to that thing", () => {
+  const file = "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms";
+  const channel = "19%3A18447588c5144340862622317c9d8187%40thread.tacv2";
   // Each link is read for every ID setting of its service. What isn't named here has to be asked for.
   for (const [service, link, ids = {}] of [
     ["trello", "https://trello.com/b/TH6F0pTM/my-board", { board: "TH6F0pTM" }],
-    ["trello", "https://trello.com/b/TsEwXyZa/2026-q4-plan", { board: "TsEwXyZa" }],
+    ["trello", "https://trello.com/b/TsEwXyZa", { board: "TsEwXyZa" }],
     ["trello", "https://trello.com/c/XyZ12345/12-card-title"],
-    ["asana", "https://app.asana.com/0/1213430481840948/1213430481840999"],
+    ["trello", "https://trello.com/boards"],
+    ["monday", "https://acme.monday.com/boards/5031079519/views/12345", { board: "5031079519" }],
+    ["monday", "https://trello.com/b/TsEwXyZa/plan"],
+    ["jira", "https://acme.atlassian.net/jira/software/c/projects/ENG/boards/711?assignee=1234", { board: "711" }],
+    ["jira", "https://acme.atlassian.net/browse/ENG-1234"],
     ["asana", "https://app.asana.com/1/1200000000000001/project/1213430481840948/list/1213430481840950", { project: "1213430481840948" }],
-    ["googlesheets", `https://docs.google.com/spreadsheets/d/${sheet}/edit?gid=0#gid=0`, { spreadsheet: sheet }],
-    ["googlesheets", `https://docs.google.com/spreadsheets/u/1/d/${sheet}/edit`, { spreadsheet: sheet }],
-    ["googleslides", `https://docs.google.com/presentation/d/${sheet}/edit`, { presentation: sheet }],
-    ["googledocs", `https://docs.google.com/document/d/e/2PACX-${sheet}/pub`],
-    ["googledrive", `https://drive.google.com/drive/u/0/folders/${sheet}?usp=sharing`, { folder: sheet }],
-    ["googledrive", `https://drive.google.com/file/d/${sheet}/view`, { file: sheet }],
-    ["googledrive", `https://drive.google.com/open?id=${sheet}`],
+    ["asana", "https://app.asana.com/0/1213430481840948/1213430481840999"],
+    ["googlesheets", `https://docs.google.com/spreadsheets/d/${file}/edit?gid=0#gid=0`, { spreadsheet: file }],
+    ["googlesuper", `https://docs.google.com/spreadsheets/u/1/d/${file}/edit`, { spreadsheet: file }],
+    ["googleslides", `https://docs.google.com/presentation/d/${file}/edit`, { presentation: file }],
+    ["googledocs", `https://docs.google.com/document/d/${file}`, { document: file }],
+    ["googledocs", `https://docs.google.com/document/d/e/2PACX-${file}/pub`],
+    ["googledrive", `https://drive.google.com/drive/u/0/folders/abc-${file}?usp=sharing`, { folder: `abc-${file}` }],
+    ["googlesuper", `https://drive.google.com/file/d/${file}/view`, { file }],
+    ["googledrive", `https://drive.google.com/open?id=${file}`],
     ["box", "https://app.box.com/file/209048910230", { file: "209048910230" }],
-    ["box", "https://app.box.com/folder/163551234567", { folder: "163551234567" }],
-    ["airtable", "https://airtable.com/appZueQaLuTv7fSXjJx/tblCQdEDrzVc5QEQKf/viw123456789abcd"],
+    ["box", "https://acme.app.box.com/folder/163551234567", { folder: "163551234567" }],
     ["clickup", "https://app.clickup.com/9012345678/v/li/901234567890", { list: "901234567890" }],
     ["clickup", "https://app.clickup.com/9012345678/v/l/8cabcde-1234"],
-    ["clickup", "https://app.clickup.com/9012345678/home"],
     ["confluence", "https://acme.atlassian.net/wiki/spaces/ENG/pages/123456789/Runbook+2026", { page: "123456789" }],
-    ["monday", "https://acme.monday.com/boards/5031079519", { board: "5031079519" }],
-    ["typeform", "https://form.typeform.com/to/x2DfMTz9"],
     ["youtube", "https://www.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw", { channel: "UC_x5XG1OV2P6uZZ5FSM9Ttw" }],
     ["youtube", "https://www.youtube.com/@GoogleDevelopers"],
-    ["youtube", "https://www.youtube.com/c/Developers2026"],
     ["youtube", "https://www.youtube.com/playlist?list=PLOU2XLYxmsIJ5Bl3HmuxKY5WE555cu9Uc", { playlist: "PLOU2XLYxmsIJ5Bl3HmuxKY5WE555cu9Uc" }],
-    ["discord", "https://discord.com/channels/123456789012345678/987654321098765432"],
+    // Their forms aren't known well enough, or say another thing's ID too.
+    ["airtable", "https://airtable.com/appZueQaLuTv7fSXjJx/tblCQdEDrzVc5QEQKf/viw123456789abcd"],
+    ["discord", "https://discord.com/channels/123456789012345678"],
+    ["microsoft_teams", `https://teams.microsoft.com/l/team/${channel}/conversations?groupId=e4642355-7ad2-4e70-bf86-c6a68891b6bb`],
+    ["microsoft_teams", `https://teams.microsoft.com/l/channel/${channel}/General?groupId=e4642355-7ad2-4e70-bf86-c6a68891b6bb`],
+    ["todoist", "https://app.todoist.com/app/project/roadmap-2027-6Jf8VQXxpwv56VQ7"],
+    ["typeform", "https://form.typeform.com/to/x2DfMTz9"],
     ["zoom", "https://us02web.zoom.us/j/81234567890?pwd=abc"],
-    ["todoist", "https://app.todoist.com/app/project/work-6Jf8VQXxpwv56VQ7", { project: "6Jf8VQXxpwv56VQ7" }],
-    ["jira", "https://acme.atlassian.net/jira/software/projects/ENG/boards/711", { board: "711" }],
-    ["microsoft_teams", `https://teams.microsoft.com/l/channel/${encodeURIComponent(channel)}/General?groupId=e4642355-7ad2-4e70-bf86-c6a68891b6bb`, { channel }],
+    // The right words on another host, or around them.
+    ["trello", "https://trello.com.zorb.test/b/TsEwXyZa/plan"],
+    ["trello", "https://zorb.test/trello.com/b/TsEwXyZa/plan"],
+    ["trello", "https://trello.com/b/TsEwXyZa9/plan"],
+    ["box", "https://app.box.com/s/abc/file/209048910230"],
   ])
     for (const { setting } of realLists.filter((item) => item.service === service && !item.setting.endsWith("uri"))) {
       const noun = setting.replace(/_?(id|gid)$/i, "").split("_").at(-1);
-      assert.equal(idInLink(setting, link), ids[noun] ?? null, `${service}.${setting} in ${link}`);
+      assert.equal(idInLink(service, setting, link), ids[noun] ?? null, `${service}.${setting} in ${link}`);
     }
-  for (const [setting, link, id] of [
-    ["guild_id", "https://discord.com/channels/123456789012345678/987654321098765432", null],
-    // Discord writes the server after "channels".
-    ["channel_id", "https://discord.com/channels/123456789012345678", null],
-    ["channel_id", "https://canary.discord.com/channels/123456789012345678/", null],
-    ["channel_id", "https://discordapp.com/channels/123456789012345678", null],
-    ["channel_id", "https://discord.com./channels/123456789012345678", null],
-    // Only Todoist puts the name before the ID. A dash can also belong to the ID.
-    ["folder_id", "https://drive.google.com/drive/folders/abc-DEF0123456789xYzAAdsj1W9tu02B", "abc-DEF0123456789xYzAAdsj1W9tu02B"],
-    ["folder_id", "https://drive.google.com/drive/folders/abcdefghijklmnop-6Jf8VQXxpwv56VQ7", "abcdefghijklmnop-6Jf8VQXxpwv56VQ7"],
-    // A parameter counts by its whole name, and then whatever its value looks like. The setting's own name comes first.
-    ["from_list_id", "https://zorb.test/home?from_list_id=12345&list_id=67890", "12345"],
-    ["from_list_id", "https://zorb.test/lists/5555?from_list_id=12345", null],
-    ["from_list_id", "https://zorb.test/home?list_id=67890", "67890"],
-    ["project_gid", "https://zorb.test/home?project_gid=12345678", "12345678"],
-    ["workspace_id", "https://app.clickup.com/12345678/home?space=87654321", null],
-    ["board_id", "https://trello.com/b/TsEwXyZa/plan?board_id=AbCdEfGh", null],
-    ["board_id", "https://zorb.test/home?board_id=AbCdEfGh", "AbCdEfGh"],
-    ["board_id", "https://zorb.test/boards/1234?board_id=5678", null],
-    ["board_id", "https://zorb.test/boards/1234?board_id=1234", "1234"],
-    ["board_id", "https://zorb.test/board?id=1234", "1234"],
-    ["board_id", "https://zorb.test/boards/e4642355-7ad2-4e70-bf86-c6a68891b6bb", "e4642355-7ad2-4e70-bf86-c6a68891b6bb"],
-    ["board_id", "https://zorb.test/boards/roadmap-for-q4-2026-website", null],
-    // What can't be decoded is still a link.
-    ["board_id", "https://zorb.test/boards/1234/100%", "1234"],
-  ]) assert.equal(idInLink(setting, link), id, `${setting} in ${link}`);
+  assert.equal(idInLink("zorb", "board_id", "https://zorb.test/boards/1234"), null);
+  assert.equal(idInLink("trello", "board_id", " https://trello.com/b/TsEwXyZa/100% "), "TsEwXyZa");
+  for (const [name, text] of [["board_id", "TsEwXyZa"], ["board_id", "trello.com/b/TsEwXyZa"], ["board", "https://trello.com/b/TsEwXyZa"], ["board_uri", "https://trello.com/b/TsEwXyZa"]]) assert.equal(idInLink("trello", name, text), undefined, name);
+});
+
+// Closest: "a setting that takes an ID gets the service's own tool…", which finds the tool and not what depends on it.
+test("a setting belongs to the one that it is picked in, also where nothing lists it", () => {
+  const given = (name, required, rest) => ({ name, required, listed: false, ...rest });
+  const picked = (setting) => ({ listTool: { tool: "X", inputs: setting ? [{ name: "in", setting }] : [] } });
+  const of = (...settings) => Object.fromEntries(settings.map((setting) => [setting.name, belongsTo(setting, settings)]));
+  assert.deepEqual(of(given("board_id", true, picked()), given("list_id", false, picked("board_id")), given("label", false)), { board_id: [], list_id: ["board_id"], label: [] });
+  assert.deepEqual(of(given("spreadsheet_id", true, picked()), given("sheet_id", false), given("sheet_title", false)), { spreadsheet_id: [], sheet_id: ["spreadsheet_id"], sheet_title: [] });
+  // One with a list of its own doesn't depend on another.
+  assert.deepEqual(of(given("project_gid", true), given("tag_gid", false, picked())), { project_gid: [], tag_gid: [] });
+  assert.deepEqual(of(given("base_id", true, { listed: true }), given("table_id", true)), { base_id: [], table_id: ["base_id"] });
+  // Nothing says which one of these comes first, and none of them surely has a value.
+  assert.deepEqual(of(given("base_id", true), given("table_id", true)), { base_id: [], table_id: [] });
+  assert.deepEqual(of(given("drive_id", false, picked()), given("file_id", false)), { drive_id: [], file_id: [] });
 });

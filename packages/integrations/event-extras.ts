@@ -15,6 +15,11 @@ type ServiceExtras = {
   choices?: Record<string, EventChoice>;
   /** By setting: the tool that lists its values, where its name doesn't say so. Null when the one that the name suggests is wrong. */
   lists?: Record<string, SettingList | null>;
+  /**
+   * By the last word of a setting's name, such as "board": the form of the service's links to one, from the host on, with the ID as its group. Only forms that
+   * can't mean another thing. Without one the setting takes a typed ID (docs/specs/connectors.md#links).
+   */
+  links?: Record<string, RegExp>;
   /** By event: where its data has the ID of the item that the event happens to only once, so a service that repeats itself starts one thread. */
   item?: Record<string, string>;
   /** Events whose ID would be taken for an item's, but is the store's or repeats. Each one makes its own task (docs/specs/connectors.md#the-item-of-an-event). */
@@ -32,6 +37,11 @@ const eventWithDetails = "Event created or updated, with all details";
 const foundDocument = "Document matching a search created or updated";
 const foundSpreadsheet = "New spreadsheet matching a search";
 const sameAsCreated = "It says the same as \"New document created\", and every document would count twice.";
+
+const documents = { document: /^docs\.google\.com\/document\/(?:u\/\d+\/)?d\/([\w-]{25,})(?:[/?]|$)/ };
+const presentations = { presentation: /^docs\.google\.com\/presentation\/(?:u\/\d+\/)?d\/([\w-]{25,})(?:[/?]|$)/ };
+const spreadsheets = { spreadsheet: /^docs\.google\.com\/spreadsheets\/(?:u\/\d+\/)?d\/([\w-]{25,})(?:[/?]|$)/ };
+const files = { file: /^drive\.google\.com\/file\/(?:u\/\d+\/)?d\/([\w-]{25,})(?:[/?]|$)/, folder: /^drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([\w-]{25,})(?:[/?]|$)/ };
 
 export const eventExtras: Record<string, ServiceExtras> = {
   linear: {
@@ -55,14 +65,20 @@ export const eventExtras: Record<string, ServiceExtras> = {
   },
   one_drive: { inTeam: true, noItem: ["ONE_DRIVE_SHARING_PERMISSION_CHANGED_TRIGGER"], leftOut: { ONE_DRIVE_BASE_TRIGGER: "An internal leftover of Composio's, without a meaning of its own." } },
   airtable: { noItem: ["AIRTABLE_USER_PROFILE_CHANGED_TRIGGER"] },
-  confluence: { inTeam: true, names: { CONFLUENCE_NEW_CQL_CONTENT_MATCH_TRIGGER: "New content matching a search" } },
+  asana: { links: { project: /^app\.asana\.com\/1\/\d+\/project\/(\d+)(?:[/?]|$)/ } },
+  box: { links: { file: /^(?:[\w-]+\.)?app\.box\.com\/file\/(\d+)(?:[/?]|$)/, folder: /^(?:[\w-]+\.)?app\.box\.com\/folder\/(\d+)(?:[/?]|$)/ } },
+  clickup: { links: { list: /^app\.clickup\.com\/\d+\/v\/li\/(\d+)(?:[/?]|$)/ } },
+  confluence: { inTeam: true, links: { page: /^[\w-]+\.atlassian\.net\/wiki\/spaces\/[^/]+\/pages\/(\d+)(?:[/?]|$)/ }, names: { CONFLUENCE_NEW_CQL_CONTENT_MATCH_TRIGGER: "New content matching a search" } },
   // Every envelope counts its recipients from 1.
   docusign: { noItem: ["DOCUSIGN_RECIPIENT_AUTORESPONDED", "DOCUSIGN_RECIPIENT_COMPLETED", "DOCUSIGN_RECIPIENT_DECLINED", "DOCUSIGN_RECIPIENT_DELIVERED", "DOCUSIGN_RECIPIENT_SENT"] },
   googlecalendar: { names: { GOOGLECALENDAR_GOOGLE_CALENDAR_EVENT_SYNC_TRIGGER: eventWithDetails } },
-  googledocs: { names: { GOOGLEDOCS_DOCUMENT_SEARCH_UPDATE_TRIGGER: foundDocument }, leftOut: { GOOGLEDOCS_PAGE_ADDED_TRIGGER: sameAsCreated } },
-  googlesheets: { names: { GOOGLESHEETS_SPREADSHEET_SEARCH_MATCH_TRIGGER: foundSpreadsheet } },
+  googledocs: { links: documents, names: { GOOGLEDOCS_DOCUMENT_SEARCH_UPDATE_TRIGGER: foundDocument }, leftOut: { GOOGLEDOCS_PAGE_ADDED_TRIGGER: sameAsCreated } },
+  googledrive: { links: files },
+  googleslides: { links: presentations },
+  googlesheets: { links: spreadsheets, names: { GOOGLESHEETS_SPREADSHEET_SEARCH_MATCH_TRIGGER: foundSpreadsheet } },
   // Google's services in one sign-in, with the same events.
   googlesuper: {
+    links: { ...documents, ...files, ...presentations, ...spreadsheets },
     names: {
       GOOGLESUPER_GOOGLE_CALENDAR_EVENT_SYNC_TRIGGER: eventWithDetails,
       GOOGLESUPER_DOCUMENT_SEARCH_UPDATE_TRIGGER: foundDocument,
@@ -70,6 +86,7 @@ export const eventExtras: Record<string, ServiceExtras> = {
     },
     leftOut: { GOOGLESUPER_PAGE_ADDED_TRIGGER: sameAsCreated },
   },
+  jira: { links: { board: /^[\w-]+\.atlassian\.net\/jira\/software\/(?:c\/)?projects\/[^/]+\/boards\/(\d+)(?:[/?]|$)/ } },
   // Its own names are its webhooks' ("subscribe", "profile").
   mailchimp: {
     names: {
@@ -81,6 +98,7 @@ export const eventExtras: Record<string, ServiceExtras> = {
   },
   mailerlite: { noItem: ["MAILERLITE_CAMPAIGN_OPENED"] },
   microsoft_teams: { inTeam: true },
+  monday: { links: { board: /^[\w-]+\.monday\.com\/boards\/(\d+)(?:[/?]|$)/ } },
   notion: { inTeam: true },
   outlook: { names: { OUTLOOK_EVENT_CHANGE_TRIGGER: "Calendar event created, updated or deleted" } },
   shopify: { noItem: ["SHOPIFY_SHOP_SETTINGS_UPDATED"] },
@@ -89,9 +107,9 @@ export const eventExtras: Record<string, ServiceExtras> = {
   stripe: { names: { STRIPE_INVOICEITEM_CREATED: "Invoice item created" } },
   todoist: { inTeam: true },
   // Trello calls a workspace an organization.
-  trello: { inTeam: true, lists: { workspace_id: { tool: "TRELLO_GET_MEMBERS_ORGANIZATIONS_BY_ID_MEMBER", inputs: [{ name: "idMember", value: "me" }] } } },
+  trello: { inTeam: true, links: { board: /^trello\.com\/b\/(\w{8})(?:[/?]|$)/ }, lists: { workspace_id: { tool: "TRELLO_GET_MEMBERS_ORGANIZATIONS_BY_ID_MEMBER", inputs: [{ name: "idMember", value: "me" }] } } },
   // The list has your own channels, and an event is about someone else's.
-  youtube: { lists: { channel_id: null } },
+  youtube: { lists: { channel_id: null }, links: { channel: /^(?:www\.)?youtube\.com\/channel\/(UC[\w-]{22})(?:[/?]|$)/, playlist: /^(?:www\.)?youtube\.com\/playlist\?list=([\w-]+)(?:&|$)/ } },
   // A meeting that repeats keeps its ID, and its people keep theirs.
   zoom: { noItem: ["ZOOM_MEETING_RECORDING_CHANGED_TRIGGER", "ZOOM_NEW_MEETING_PARTICIPANT_TRIGGER", "ZOOM_NEW_WEBINAR_PARTICIPANT_TRIGGER"] },
 };

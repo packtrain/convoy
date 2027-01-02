@@ -199,10 +199,10 @@ export const choices = action({
   handler: async (ctx, { settings: given = {}, event, ...args }): Promise<Infer<typeof options>> => {
     // As long as a setting's own text can be.
     ensure(Object.values(given).every((value) => String(value).length <= 500)).isTrue(errors.event);
-    const linked = Object.entries(given).map(([name, value]) => [name, value, typeof value === "string" ? idInLink(name, value) : undefined] as const);
+    const { provider, granted, listTool, key, binding } = await ctx.runQuery(internal.integrations.events.opened, { ...args, event });
+    const linked = Object.entries(given).map(([name, value]) => [name, value, typeof value === "string" ? idInLink(provider, name, value) : undefined] as const);
     ensure(linked.every(([, , id]) => id !== null)).isTrue(errors.event);
     const settings = Object.fromEntries(linked.map(([name, value, id]) => [name, id ?? value]));
-    const { provider, granted, listTool, key, binding } = await ctx.runQuery(internal.integrations.events.opened, { ...args, event });
     const found = granted ?? (await withComposio(ctx, key, async (client) => ensure(await (listTool ? client.listWith(provider, listTool, binding, args.setting, settings) : client.choices(provider, args.setting, binding))).notNull(errors.event)));
     return ctx.runMutation(internal.integrations.events.saveChoices, { ...args, ...(listTool && { key: choicesKey({ name: args.setting, listTool }, settings) }), options: found });
   },
@@ -322,13 +322,12 @@ export const usage = query({
 
 // What Composio delivers (docs/specs/connectors.md#turning-an-event-on-and-off).
 
+/** When `sync` last started over. What was scheduled before that doesn't count anymore. */
+const triedAt = ({ triedAt }: Pick<Doc<"connectorEventSources">, "triedAt">) => triedAt ?? 0;
 /** Looks at what the event needs now, and asks Composio for it. */
-function schedule(ctx: MutationCtx, id: Id<"connectorEventSources">, retry: { delay: number; attempt: number; since?: number } = { delay: 0, attempt: 0 }) {
-  const { delay, ...args } = retry;
-  return ctx.scheduler.runAfter(delay, internal.integrations.events.apply, { sourceId: id, ...args });
+function schedule(ctx: MutationCtx, source: Pick<Doc<"connectorEventSources">, "_id" | "triedAt">, { delay, attempt } = { delay: 0, attempt: 0 }) {
+  return ctx.scheduler.runAfter(delay, internal.integrations.events.apply, { sourceId: source._id, attempt, since: triedAt(source) });
 }
-/** When `sync` last started over. A retry from before doesn't count anymore. */
-const triedAt = (source: Doc<"connectorEventSources">) => source.triedAt ?? 0;
 
 /** The events that the project's automations may start on now, by connection and event. The oldest automation's version counts. */
 async function wantedEvents(ctx: QueryCtx, projectId: Id<"projects">) {
@@ -374,12 +373,13 @@ export const sync = internalMutation({
       // One that failed is tried again whenever something is saved.
       if (next.wanted === row.wanted && !row.error && !nextStep(next)) continue;
       const { wanted: isWanted, call } = next;
+      const startedAt = Math.max(Date.now(), triedAt(row) + 1);
       await updateEventSource(ctx, row, {
-        wanted: isWanted, renew: next.renew, triedAt: Date.now(), error: undefined, ...(call && { call: { ...call, again: true } }),
+        wanted: isWanted, renew: next.renew, triedAt: startedAt, error: undefined, ...(call && { call: { ...call, again: true } }),
       });
-      await schedule(ctx, row._id);
+      await schedule(ctx, { _id: row._id, triedAt: startedAt });
     }
-    for (const fields of wanted.values()) await schedule(ctx, await insertEventSource(ctx, { ...fields, projectId, wanted: true }));
+    for (const fields of wanted.values()) await schedule(ctx, { _id: await insertEventSource(ctx, { ...fields, projectId, wanted: true }) });
     return null;
   },
 });
@@ -398,7 +398,9 @@ export const begin = internalMutation({
   returns: v.union(v.object({ on: v.boolean(), triggerId: v.optional(v.string()), asked: v.boolean(), operation: v.string(), provider: v.string(), key: gatewayKey, seal: v.string(), binding }), v.null()),
   handler: async (ctx, { attempt, lost, since, ...args }) => {
     const source = await getEventSource(ctx, args.sourceId);
-    if (!source || (since !== undefined && since !== triedAt(source)) || (lost === undefined ? source.call && source.call.until > Date.now() : source.call?.until !== lost)) return null;
+    if (!source) return null;
+    const isOld = since !== undefined && since !== triedAt(source);
+    if (lost === undefined ? isOld || (source.call && source.call.until > Date.now()) : source.call?.until !== lost) return null;
     // What was saved during a call that never ended gets all of its own tries.
     if (lost !== undefined && source.call?.again) {
       await endCall(ctx, source, {});
@@ -478,9 +480,9 @@ const turnErrors: Partial<Record<GatewayFailure, string>> = {
 /** Ends the call, and looks again after `delay`, or at once when something was decided while it ran. */
 async function endCall(ctx: MutationCtx, source: Doc<"connectorEventSources">, fields: Parameters<typeof updateEventSource>[2], retry?: { delay: number; attempt: number }) {
   const next = await updateEventSource(ctx, source, { ...fields, call: undefined });
-  if (source.call?.again) await schedule(ctx, source._id);
-  else if (retry) await schedule(ctx, source._id, { ...retry, since: triedAt(source) });
-  else if (!next.error && nextStep(next)) await schedule(ctx, source._id);
+  if (source.call?.again) await schedule(ctx, source);
+  else if (retry) await schedule(ctx, source, retry);
+  else if (!next.error && nextStep(next)) await schedule(ctx, source);
   else if (next.idle && !(await getConnection(ctx, next.connectionId))) await dropSource(ctx, next);
 }
 
@@ -513,7 +515,7 @@ export const asking = internalMutation({
     const now = wanted ? (await wantedEvents(ctx, source.projectId)).get(eventKey(source)) : undefined;
     if (wanted ? !now : !asked) {
       await updateEventSource(ctx, source, { call: undefined });
-      if (call?.again) await schedule(ctx, sourceId);
+      if (call?.again) await schedule(ctx, source);
       return null;
     }
     // One that is on, or may be, keeps its version.
@@ -606,7 +608,7 @@ export const purgeConnection = internalMutation({
     const isEmpty = !(await purgeSourceBatch(ctx, _id));
     if (isEmpty) {
       await updateEventSource(ctx, source, { wanted: false, error: undefined, ...(call && { call: { ...call, again: true } }) });
-      await schedule(ctx, _id);
+      await schedule(ctx, source);
     }
     await ctx.scheduler.runAfter(0, internal.integrations.events.purgeConnection, { connectionId, after: isEmpty ? operation : after });
     return null;

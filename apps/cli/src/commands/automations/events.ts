@@ -83,8 +83,12 @@ export async function listValues(client: ConvoyClient, target: Target, event: Ca
   return choicesOf(client, target, event.slug, setting, values);
 }
 
-/** Puts each `--set setting=value` in `settings`. A value can be the ID or the name of what the service lists. */
-async function applySets(client: ConvoyClient, target: Target, event: CatalogEvent, settings: Map<string, EventSource["settings"][number]>, sets: string[]) {
+/**
+ * Puts each `--set setting=value` in `settings`. A value can be the ID or the name of what the service lists, or a link, which only Convoy reads.
+ * `isUpdate`: says what was named, as Convoy refuses a list of the board before. An older Convoy has no `listTool`, and refuses to be told.
+ */
+async function applySets(client: ConvoyClient, target: Target, event: CatalogEvent, settings: Map<string, EventSource["settings"][number]>, sets: string[], isUpdate = false) {
+  const chosen = isUpdate && event.settings.some(({ listTool }) => listTool) ? { chosen: true } : {};
   const given = sets.map((item) => {
     const [wanted, value] = [item.slice(0, Math.max(item.indexOf("="), 0)).trim(), item.slice(item.indexOf("=") + 1).trim()];
     if (!wanted) throw new Error(`Invalid --set "${item}". Use setting=value.`);
@@ -93,10 +97,9 @@ async function applySets(client: ConvoyClient, target: Target, event: CatalogEve
   // A list is looked up on its board, so the board goes first.
   for (const { setting, value } of given.sort((a, b) => parentsOf(a.setting).length - parentsOf(b.setting).length)) {
     const { name, label, listed, listTool } = setting;
-    const before = settings.get(name)?.value;
     if (!value) settings.delete(name);
     else {
-      const found = listed || listTool ? await choicesOf(client, target, event.slug, setting, settings).catch(() => {
+      const found = (listed || listTool) && !/^https?:\/\//i.test(value) ? await choicesOf(client, target, event.slug, setting, settings).catch(() => {
         if (listed) throw new Error(`Couldn't read the values of ${label}. Try again.`);
         // A name stored as an ID would give an event that never comes.
         if (!/^\S*[\d@:]\S*$/.test(value)) throw new Error(`Couldn't read what ${label} can be. Pass its ID or a link, or try again.`);
@@ -105,10 +108,8 @@ async function applySets(client: ConvoyClient, target: Target, event: CatalogEve
       }) : [];
       const matches = found.some(({ id }) => id === value) ? [] : found.filter((choice) => choice.name.toLowerCase() === value.toLowerCase());
       if (matches.length > 1) throw new Error(`Several values are named "${value}": ${matches.map(({ id }) => id).join(", ")}. Pass an ID.`);
-      settings.set(name, { name, label, value: matches[0]?.id ?? value });
+      settings.set(name, { name, label, value: matches[0]?.id ?? value, ...chosen });
     }
-    // What was chosen on another board isn't on this one.
-    if (String(settings.get(name)?.value) !== String(before)) for (const other of event.settings) if (parentsOf(other).includes(name)) settings.delete(other.name);
   }
 }
 
@@ -128,7 +129,7 @@ async function resolveSource(client: ConvoyClient, projectId: Id<"projects">, on
   // What the catalog doesn't have anymore can't be saved again.
   const kept = isStored ? stored.settings.filter((item) => event.settings.some(({ name }) => name === item.name)) : [];
   const settings = new Map(kept.map((item) => [item.name, item]));
-  await applySets(client, { projectId, connectionId }, event, settings, sets);
+  await applySets(client, { projectId, connectionId }, event, settings, sets, isStored);
   // Conditions alone leave the event as it is stored.
   if (on === undefined && sets.length === 0) return { source: stored!, event };
   return { source: { connectionId, provider, service, event: event.slug, name: event.name, version: event.version, settings: [...settings.values()] }, event };

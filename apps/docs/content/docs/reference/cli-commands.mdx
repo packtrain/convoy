@@ -375,8 +375,8 @@ convoy connectors events --project PROJECT
 convoy connectors events --project PROJECT --connection linear --event issue-created
 ```
 
-Where a setting's `values` is a flag, such as `--values list_id --set board_id=<value>`, add that
-flag to list them. `--set` takes an ID or a name:
+Where a setting has `valuesWith`, such as `--values list_id --set board_id=<value>`, add those flags to
+list its values. Otherwise `values` has them, if the service lists any. `--set` takes an ID or a name:
 
 ```bash
 convoy connectors events --project PROJECT --connection trello --event card-created --values board
@@ -1052,7 +1052,7 @@ convoy automations workspace [--retry]
   the connection by its ID, name or service, and the event as
   `convoy connectors events` prints it. `--set <setting>=<value>` fills in what
   the event needs, and repeats. A value is an ID, a link to the thing, or a name that the service lists. Where a setting has `many`, separate several values with commas. On `update`, `--set` alone changes one setting,
-  and `--set team=` clears it. The command doesn't allow the event: a project
+  and `--set team=` clears it. When you change a board, also name its list again or clear it: `--set board=Roadmap --set list=Doing`. The command doesn't allow the event: a project
   admin does that in Convoy, and the automation doesn't start until then. See
   [Start an automation from a service](/docs/using/connections#start-an-automation-from-a-service).
 - A thread's `--prompt` can name the event's fields, such as `{{event.title}}`.

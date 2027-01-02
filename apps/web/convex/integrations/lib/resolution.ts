@@ -1,4 +1,4 @@
-import { checkSettings, eventChoice, gatewayOperation, gatewayService, readsOutsiders } from "@convoy/integrations";
+import { belongsTo, checkSettings, eventChoice, gatewayOperation, gatewayService, readsOutsiders, type CatalogEvent, type EventSettings } from "@convoy/integrations";
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
@@ -156,6 +156,17 @@ export function onList(connection: Doc<"connectorConnections">, tool: Pick<Doc<"
   return !isEnded(connection, tool) && !!route && isOn && sameAccount({ route, identity }, tool) && coversTool(tool, tool.operation, destructive);
 }
 
+/** Refuses what stayed as it was while the setting that it belongs to changed, such as a list of another board. A client that is older than this can't say that it was chosen again. */
+function requireChosenAgain(settings: CatalogEvent["settings"], source: AutomationEventSource, before: AutomationEventSource, now: EventSettings) {
+  const old = new Map(before.settings.map(({ name, value }) => [name, value]));
+  const isSame = (name: string) => String(old.get(name)) === String(now[name]);
+  const chosen = new Set(source.settings.flatMap(({ name, chosen }) => (chosen ? [name] : [])));
+  const moved = settings.filter(({ name }) => name in now && isSame(name) && !chosen.has(name))
+    .map((setting) => ({ setting, parents: settings.filter(({ name }) => belongsTo(setting, settings).includes(name) && !isSame(name)) })).filter(({ parents }) => parents.length > 0);
+  const labels = (items: CatalogEvent["settings"]) => [...new Set(items.map(({ label }) => label))];
+  if (moved.length > 0) throw new ConvexError(errors.eventChoice(labels(moved.map(({ setting }) => setting)), labels(moved.flatMap(({ parents }) => parents))));
+}
+
 /**
  * The event an automation is saved with, checked against the service's catalog, with the names that people see. The client's own names never count.
  * `before` stays as it is while the event and its settings do, so an old automation can be edited after the catalog changed.
@@ -169,8 +180,9 @@ export async function resolveEventSource(ctx: QueryCtx, project: Doc<"projects">
   const { provider } = connection;
   const stored = await getGatewayEvents(ctx, route.gatewayAccountId, provider);
   const event = await ensure(stored?.events.find(({ slug }) => slug === source.event) ?? null).notNull(errors.event);
-  const checked = checkSettings(event, Object.fromEntries(source.settings.map(({ name, value }) => [name, value])));
+  const checked = checkSettings(provider, event, Object.fromEntries(source.settings.map(({ name, value }) => [name, value])));
   if ("problem" in checked) throw new ConvexError(checked.problem);
+  if (before?.connectionId === connectionId && before.event === event.slug) requireChosenAgain(event.settings, source, before, checked.settings);
   if (!connection.access) {
     const limit = await ensure(resourceSetting(provider, event.settings) ?? null).notNull(errors.event);
     ensure(connection.resources.includes(String(checked.settings[limit.name]))).isTrue(errors.eventResource(limit.label));

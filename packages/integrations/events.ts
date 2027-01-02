@@ -142,63 +142,19 @@ export const idWords = new Set(["id", "gid", "uri"]);
 export const nounOf = (name: string) => keyWords(name).filter((word) => !idWords.has(word));
 /** Whether a setting takes an ID, by its name. */
 export const isIdName = (name: string) => keyWords(name).some((word) => idWords.has(word)) && nounOf(name).length > 0;
-/** Whether a link to the thing can stand for its ID. A setting that takes a URI takes the link as it is. */
-export const takesLink = (name: string) => isIdName(name) && !keyWords(name).includes("uri");
-/** "roadmap-for-q4-2026", but no UUID. */
-const isSlug = (part: string) => /^[a-z0-9]+(-[a-z0-9]+)+$/.test(part) && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(part);
-/** What an ID looks like in a link. A short number counts only after its word. */
-const looksLikeId = (part: string) => /^(\d{4,}|(?=.*\d)[\w:@.-]{20,}|(?=.*\d)(?=.*[A-Z])\w{6,})$/.test(part) && !isSlug(part);
-/** The short words in links that mean one thing only, and what follows them. Others, such as "c" or "j", mean several. */
-const shortWords: Record<string, { noun: string; id: RegExp }> = { b: { noun: "board", id: /^\w{8}$/ }, li: { noun: "list", id: /^\d+$/ } };
-/** The same for a parameter: YouTube's "list" is a playlist. */
-const shortParameters: Record<string, string> = { list: "playlist" };
-/** Todoist puts the thing's name before its ID: "work-6Jf8VQXxpwv56VQ7". */
-const withoutName = (part: string) => part.replace(/^(?:[a-z][a-z0-9]*-)+(?=[A-Za-z0-9]{10,}$)(?=.*\d)(?=.*[A-Z])/, "");
-
-function decoded(part: string) {
-  try {
-    return decodeURIComponent(part);
-  } catch {
-    return part;
-  }
-}
-
-/** The path of a link in parts, and what follows its "?". Null when the text is no link. */
-function toLink(text: string) {
-  if (!/^https?:\/\//i.test(text.trim()) || !URL.canParse(text.trim())) return null;
-  const { hostname, pathname, searchParams } = new URL(text.trim());
-  // Discord writes "channels" before the server, so its links never say which ID is the channel.
-  if (/(^|\.)discord(app)?\.com\.?$/.test(hostname)) return { parts: [], query: [] };
-  const isTodoist = /(^|\.)todoist\.com$/.test(hostname);
-  // Google puts "/u/1" and "/d" between the word and the ID.
-  const path = pathname.replace(/\/u\/\d+(?=\/)/, "").replace(/\/d(?=\/)/, "");
-  return { parts: path.split("/").filter(Boolean).map(decoded).map((part) => (isTodoist ? withoutName(part) : part)), query: [...searchParams] };
-}
-
+/** Whether a setting takes a link to the thing for its ID. One that takes a URI takes the link as it is. */
+const isLinkable = (name: string) => isIdName(name) && !keyWords(name).includes("uri");
+const linkForm = (service: string, name: string) => (isLinkable(name) ? own(extrasOf(service).links, nounOf(name).at(-1)!) : null);
+export const takesLink = (service: string, name: string) => !!linkForm(service, name);
 /**
- * The ID that a link has for a setting: the one right after the word for it (docs/specs/connectors.md#the-values-of-a-setting). Null when there is none,
- * or several: an ID without its word can be another thing's. Undefined when the text is no link, or the setting takes none.
+ * The ID that a link has for a setting, where the link has the known form (docs/specs/connectors.md#links). Null for any other link, as its ID can be
+ * another thing's. Undefined when the text is no link, or the setting takes none.
  */
-export function idInLink(name: string, text: string): string | null | undefined {
-  const link = takesLink(name) ? toLink(text) : null;
-  if (!link) return undefined;
-  const { parts, query } = link;
-  const noun = nounOf(name).at(-1)!;
-  const isNoun = (part = "") => [noun, `${noun}s`, nounOf(name).join("")].includes(part.toLowerCase());
-  const isNamedId = (part: string) => /^\d+$/.test(part) || looksLikeId(part);
-  const inPath = parts.filter((part, index) => {
-    const before = parts[index - 1] ?? "";
-    const short = own(shortWords, before);
-    // With two IDs in a row the word doesn't say which one it means.
-    return short ? short.noun === noun && short.id.test(part) : isNoun(before) && isNamedId(part) && !looksLikeId(parts[index + 1] ?? "");
-  });
-  const isAsked = (key: string) => joined(key) === noun || own(shortParameters, key) === noun || (joined(key) === "id" && isNoun(parts.at(-1)));
-  // "board_id" says itself that an ID follows.
-  const isIdOf = (key: string, wanted: string) => isIdName(key) && nounOf(key).join("") === wanted;
-  const exact = query.filter(([key, value]) => isIdOf(key, nounOf(name).join("")) && /^\S+$/.test(value));
-  const inQuery = exact.length > 0 ? exact : query.filter(([key, value]) => (isIdOf(key, noun) ? /^\S+$/.test(value) : isAsked(key) && isNamedId(value)));
-  const found = new Set([...inPath, ...inQuery.map(([, value]) => value)]);
-  return found.size === 1 ? [...found][0] : null;
+export function idInLink(service: string, name: string, text: string): string | null | undefined {
+  const link = text.trim();
+  if (!isLinkable(name) || !/^https?:\/\//i.test(link) || !URL.canParse(link)) return undefined;
+  const { hostname, pathname, search } = new URL(link);
+  return linkForm(service, name)?.exec(hostname + pathname + search)?.[1] ?? null;
 }
 
 /** What services call the name of something, the best one first. */
@@ -352,7 +308,7 @@ export function fieldValues(data: Fields, path: string, kind?: EventField["kind"
 export type EventSettings = Record<string, string | number | boolean | string[]>;
 
 /** The settings as Composio takes them, in one order. `problem` names the first that doesn't fit. */
-export function checkSettings(event: Pick<CatalogEvent, "settings">, given: Record<string, unknown>): { settings: EventSettings } | { problem: string } {
+export function checkSettings(service: string, event: Pick<CatalogEvent, "settings">, given: Record<string, unknown>): { settings: EventSettings } | { problem: string } {
   const settings: EventSettings = {};
   const unknown = Object.keys(given).find((name) => !event.settings.some((setting) => setting.name === name));
   if (unknown !== undefined) return { problem: `This event has no setting "${unknown}"` };
@@ -370,7 +326,7 @@ export function checkSettings(event: Pick<CatalogEvent, "settings">, given: Reco
       continue;
     }
     const typed = typeof given[name] === "string" ? given[name].trim() : given[name];
-    const linked = typeof typed === "string" ? idInLink(name, typed) : undefined;
+    const linked = typeof typed === "string" ? idInLink(service, name, typed) : undefined;
     if (linked === null) return { problem: `${label} needs its ID. This link doesn’t show clearly which one that is.` };
     const value = linked ?? typed;
     if (typeof value === "object") return { problem: `${label} has to be one value` };

@@ -1299,7 +1299,7 @@ On 1 January 2027 that left 383 events in 36 services. A connection without any 
 It goes by names: `board_id` is what "get boards" answers. A tool counts when
 
 - it only reads, by Composio's own mark, and is neither deprecated nor paid,
-- its name has the setting's noun in the plural and at most one word before it that says something else. A word after it makes it about that: "users settings" are no users,
+- its name has the setting's noun in the plural and at most one word before it that says something else. A word after it makes it about that: "users settings" are no users, and "groups members" are members,
 - its answer can have a list of things with IDs, by its schema,
 - each input it requires is another required setting of the event, or "me" where the tool's description offers that. A list is then picked after its board.
 
@@ -1312,13 +1312,33 @@ On 1 January 2027 this found a list for every required ID of 173 events, with on
 - **Read** when someone opens the field, in one call with that connection, for the first page of at most 250. Composio counts it as a tool call, like a thread's. There is no call for a field that nobody opens. A page size is a guess where the tool doesn't say how large it can be, so a refusal is then followed by one call without it.
 - **The names** are in `connectorEventChoices`, for the lists of a board under a key with the board's ID (`choicesKey`). So each board's lists stay apart, and the automation's page shows names without a call.
 - **Who sees them:** everyone who can create an automation in the project, for a connection to a whole account. This also holds when an admin turned the tool off: that is about what agents may call, and a list shows only names. A connection limited to one team or project never lists more than that.
-- **Rows** come from the list under the setting's noun, such as `groups` for a group before `userGroups`, or else from the only list whose things have IDs (`readRows`). When neither is clear, or the list under the noun has no IDs, the read counts as failed, because a real name of the wrong thing is worse than none. At most 250 rows are kept, each once. What the service marks as closed, archived or deleted is left out. Without a name the ID shows.
+- **Rows** come from the list under the setting's noun, such as `groups` for a group before `userGroups`, however deep each one is, or else from the only list whose things have IDs (`readRows`). When neither is clear, or the list under the noun has no IDs, the read counts as failed, because a real name of the wrong thing is worse than none. At most 250 rows are kept, each once. What the service marks as closed, archived or deleted is left out. A row's name is its own: `name`, `title` and the like, `group_name` for a group, and the words that YouTube, Zoom, Teams and WhatsApp have for it. What something next to it is called, such as its board, never counts, so without a name the ID shows.
 - **When it fails,** for example because the sign-in lacks the permission, the field takes a link or an ID and says so. The save never depends on the list.
-- **A pasted link** counts as the ID in it (`idInLink`), in the search of a list, in a text field and in the CLI. The form shows the ID at once, and `checkSettings` does the same for every save. So a thing that isn't on the first page can still be chosen.
-  The ID is the part right after the setting's own word ("folder/163551234567"), or the value of a parameter with exactly its name (`from_list_id` before `list_id`), or YouTube's "list" for a playlist. Two short words count too, because they mean one thing only: Trello's "b" for a board and ClickUp's "li" for a list.
-  Anything else could be another thing's ID, as a card's is for a board, so nothing is guessed: the form and the save ask for the ID. The links of Zoom, Typeform's public forms, Discord, Airtable and Asana's old ones are like that. Discord's "channels" comes before the server, so its links never count. Zoom and Typeform have lists to pick from.
-  A setting that takes a link itself, such as Calendly's `group_uri`, keeps it.
 - **An ID that isn't listed** can be typed in the search of a list, which offers to use it. The CLI takes one too, but when it can't read the list, it refuses a text without a digit: that is likely a name.
+
+#### Links
+
+A pasted link counts as the ID in it (`idInLink`), in the search of a list, in a text field and in the CLI. So a thing that isn't on the first page of a list can still be chosen.
+
+- **Only known forms.** `links` in the [extras](#event-extras) has the exact form of a service's links to a thing: its host, its path and where the ID is. Any other link could have another thing's ID, as a card's is for a board, so nothing is guessed: the form and the save ask for the ID. A service without an entry takes an ID.
+  An earlier rule went by the words in any link. It took a conversation's ID for a team's in Teams and a server's for a channel's in Discord, and each exception brought another (OS-3476).
+- **Which ones:** boards of Trello, monday.com and Jira, projects of Asana, files and folders of Box and Google Drive, Google's documents, spreadsheets and presentations, lists of ClickUp, pages of Confluence, and channels and playlists of YouTube. These are 15 kinds of things. With them, 195 of the 201 events that need an ID can be set up without typing one: 173 from lists, 22 more with a link.
+  The links of Airtable, Discord, Teams, Todoist, Typeform and Zoom don't count. All of them but Discord and Airtable's tables have a list for what an event requires.
+- **A link is only a link.** It's never compared with the names in a list, so a board that is called like a link can't take its place. The CLI sends it as it was typed, and `checkSettings` reads it on every save. The form reads it with the same function, to show the ID at once.
+- A setting that takes a link itself, such as Calendly's `group_uri`, keeps it.
+
+#### Settings that belong to another
+
+A list is on a board, and a sheet is in a spreadsheet. After a change of the board, the list's ID means nothing, or another list. `belongsTo` says what a setting belongs to:
+
+- the settings that [its list](#the-values-of-a-setting) is read with, or
+- for an ID that nothing lists, such as a sheet's: the event's other required IDs. When both are required, only one that has a list counts, because otherwise nothing says which comes first.
+
+**The save checks it** (`resolveEventSource`), by the IDs after links were read, so the same board written as a link changes nothing. When a setting changed and one that belongs to it didn't, the save is refused with "Choose List again or leave it out, because Board changed", unless the client says that this save names it (`chosen`, which isn't stored).
+An older CLI or a tab from before can't say that, so its save is refused too. Keeping the list would watch the wrong one, and dropping it would watch more than an admin allowed.
+
+- The form empties what belongs to a setting when that changes, so the person sees it.
+- The CLI marks what `--set` names. `--set board=B` alone is refused while a list is set; `--set board=B --set list=Doing` or `--set list=` says what should happen to it.
 
 ### Event extras
 
@@ -1328,14 +1348,15 @@ On 1 January 2027 this found a list for every required ID of 173 events, with on
 |---|---|---|
 | `inTeam` | Only people of the team write there. Jira isn't one of them: with Jira Service Management, customers write issues and comments. Neither are Airtable, Asana, ClickUp and monday.com, where anyone with the link can fill in a public form | The outside-text warning shows |
 | `choices` | Which read lists the values of a setting, or with `field` the names that a field of the event can have. `given` names the settings that the read needs, such as the team | The admin types the ID, or the name |
+| `links` | The form of the service's links to a thing, with its ID | [A link](#links) is refused, and the ID is typed |
 | `lists` | The tool that lists a setting's values, where its name doesn't say so, or `null` where the name suggests a wrong one | [The rule](#the-values-of-a-setting) decides |
 | `item` | Where the data has the ID of what can only happen once | Each delivery starts a thread |
 | `noItem` | Events where [the rule for an item's ID](#the-item-of-an-event) would take a wrong one | The rule decides |
 | `names` | A name for an event whose own name misleads | The name from the catalog |
 | `leftOut` | An event that is wrong in a way the catalog doesn't show, or that another one repeats | It's offered |
 
-Linear has all of them but `noItem`, because Composio names its events after private teams and has a second kind that adds a webhook inside the workspace.
-OneDrive and Google Docs have one event left out each. Trello and YouTube have one entry each in `lists`. Mailchimp, Stripe, Confluence, Outlook and Google's services have `names`, such as "Contact subscribed" for Mailchimp's "Subscribe". Google Super repeats the events of Google's other services, so it has their entries too. The other entries only say `inTeam` or `noItem`. Tests run Typeform and a made-up service, both
+Linear has all of them but `noItem`, `links` and `lists`, because Composio names its events after private teams and has a second kind that adds a webhook inside the workspace.
+OneDrive and Google Docs have one event left out each. Trello and YouTube have one entry each in `lists`. Mailchimp, Stripe, Confluence, Outlook and Google's services have `names`, such as "Contact subscribed" for Mailchimp's "Subscribe". Google Super repeats the events of Google's other services, so it has their entries too. The other entries only say `inTeam`, `noItem` or `links`. Tests run Typeform and a made-up service, both
 without an entry, through the whole path.
 
 The warning says "This automation reads what people outside your team write in Typeform, which can steer it." For an automation that only
@@ -1405,7 +1426,7 @@ an edit by a member, the run limit, archiving the project. For each difference i
   When the lost answer was about an event whose ID Convoy has, it turns that one off. Only if Composio doesn't know the ID anymore can there be another one, so Convoy asks then.
   A row that is turned off gets `renew`, so an event that is resumed after an unclear answer is asked for again.
 - **A refusal** is stored in `error`, with Composio's own reason in quotes, as one line of at most 300 characters (`whyRefused`): "This event couldn’t be turned on. Composio says: “Board not found.”"
-  It shows above the tabs of the automation's page and in `automations get`. The settings list and `automations list` say "Its event couldn't be turned on". Both read it with the automation (`eventError`, one row by index). A paused automation shows none. It says nothing about an earlier question without an answer, except a 404: Composio doesn't have the connection anymore, so nothing is on, and Convoy forgets the ID too. An unclear answer is tried again after 30 seconds, 5 minutes and 30 minutes, each up to a fifth longer, and so is "too many requests" (429), which isn't a refusal. Any save asks again, so Save works without a change while there is an error, for whoever can manage the automation. A save also starts the tries over, and those still waiting from before do nothing (`since`).
+  It shows above the tabs of the automation's page and in `automations get`. The settings list and `automations list` say "Its event couldn't be turned on". Both read it with the automation (`eventError`, one row by index). A paused automation shows none. It says nothing about an earlier question without an answer, except a 404: Composio doesn't have the connection anymore, so nothing is on, and Convoy forgets the ID too. An unclear answer is tried again after 30 seconds, 5 minutes and 30 minutes, each up to a fifth longer, and so is "too many requests" (429), which isn't a refusal. Any save asks again, so Save works without a change while there is an error, for whoever can manage the automation. A save also starts the tries over. Every call names the save it is for (`since`), so those still waiting from before do nothing, also a first one.
   The next save, also of a new name, tries again whatever isn't done: refused, unanswered, or never asked because Convoy couldn't call.
 - **The webhook.** A Composio project has one webhook subscription, whose secret signs every delivery. Convoy creates it if there is none, and otherwise reads its secret, which Composio returns in full
   (seen on 31 December 2026). One that exists stays as it is, because another

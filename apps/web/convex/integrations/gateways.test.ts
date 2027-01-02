@@ -3443,11 +3443,6 @@ test("what a setting takes is listed with the service's own tool, for the board 
   await settle();
   expect(request.mock.calls.flatMap(([url, init]) => (String(url).endsWith("/upsert") ? [JSON.parse(String(init!.body)).trigger_config] : []))).toContainEqual({ cave_id: 1, hours: ["dawn", "noon"] });
 
-  // A pasted link counts as the ID in it, for the cave and for what is listed in it.
-  await choices("tunnel_id", { cave_id: "https://zorb.test/caves/1234/map" });
-  expect(asked().at(-1)).toEqual(["ZORB_LIST_TUNNELS", { idCave: 1234 }]);
-  expect(await named({ cave_id: "https://zorb.test/caves/1234/map" })).toBe("Orb found · Cave: 1234");
-
   // Without the cave, or the event whose setting it is, nothing says what to ask for.
   const before = request.mock.calls.length;
   for (const ask of [() => choices("tunnel_id"), () => choices("tunnel_id", { cave_id: " " }), () => choices("tunnel_id", { cave_id: "https://zorb.test/home" }), () => choices("cave_id", {}, "ZORB_NOPE"), () => asUser.action(events.choices, { projectId, connectionId, setting: "cave_id" })]) await expect(ask()).rejects.toThrow();
@@ -3487,6 +3482,49 @@ test("what a setting takes is listed with the service's own tool, for the board 
   const left = (await choicesOf()).length;
   await settle(12_000);
   expect([left, await choicesOf()]).toEqual([120, []]);
+});
+
+// Closest: the test above, which saves only new automations. Here one is changed, by the form, the CLI, or an older version of them.
+test("what was chosen on one board isn't saved with another, unless the same save names it again", async () => {
+  const { asUser, projectId, whole, on, create, t } = await eventFixture();
+  const config = { type: "object", required: ["board_id"], properties: Object.fromEntries(["board_id", "list_id", "card_id", "note"].map((name) => [name, { type: "string" }])) };
+  const tool = (slug: string, required: string[] = []) => ({ slug, name: slug, description: "", version: "7", tags: ["readOnlyHint"], input_parameters: { type: "object", required, properties: Object.fromEntries(required.map((name) => [name, { type: "string" }])) } });
+  const tools = [tool("TRELLO_LIST_BOARDS"), tool("TRELLO_GET_BOARDS_LISTS_BY_ID_BOARD", ["idBoard"])];
+  const request = altered((path) => {
+    if (path.startsWith("/triggers_types?toolkit_slugs=trello&")) return { items: zorbEvents.map((event) => ({ ...event, slug: "TRELLO_MOVED", config })) };
+    if (path.startsWith("/tools?toolkit_slug=trello&")) return { items: tools };
+    if (path === "/toolkits/trello") return { slug: "trello", meta: { version: "7" } };
+    if (path.startsWith("/tools/execute/")) return { successful: true, data: { lists: [{ id: "topics", name: "Topics" }] } };
+    return tools.find(({ slug }) => path.startsWith(`/tools/${slug}`));
+  });
+  const { connectionId } = await whole("typeform");
+  await t.run((ctx) => ctx.db.patch("connectorConnections", connectionId, { provider: "trello", name: "Boards", access: { name: "Trello", version: "7", scopes: [], readOnly: true } }));
+  const automationId = await create(await on(connectionId, { board_id: "Abcd1234", list_id: "topics", card_id: "c1", note: "hi" }));
+  const stored = async () => (await asUser.query(automations.get, { automationId }))!.trigger.source!.settings;
+  const first = await stored();
+  const save = async (settings: Record<string, string>, chosen: string[] = []) => {
+    const { source, ...trigger } = await on(connectionId, settings);
+    const review = (await asUser.query(automationTools.get, { automationId }))!.review;
+    await asUser.mutation(automations.update, { automationId, review, trigger: { ...trigger, source: { ...source, settings: source.settings.map((item) => (chosen.includes(item.name) ? { ...item, chosen: true } : item)) } } });
+    return Object.fromEntries((await stored()).map(({ name, value }) => [name, value]));
+  };
+  const kept = { list_id: "topics", card_id: "c1", note: "hi" };
+  // The same board as a link is the same board, also for reading its lists.
+  const link = "https://trello.com/b/Abcd1234/roadmap";
+  expect(await save({ board_id: link, ...kept })).toEqual({ board_id: "Abcd1234", ...kept });
+  expect(await stored()).toEqual(first);
+  await asUser.action(events.choices, { projectId, connectionId, event: "TRELLO_MOVED", setting: "list_id", settings: { board_id: link } });
+  expect(JSON.parse(String(request.mock.calls.at(-1)![1]!.body)).arguments).toEqual({ idBoard: "Abcd1234" });
+  // An older client sends what it had. Nothing lists the cards, and they are on a board too. A note isn't.
+  await expect(save({ board_id: "Efgh5678", ...kept })).rejects.toThrow(errors.eventChoice(["List", "Card"], ["Board"]));
+  await expect(save({ board_id: "Efgh5678", ...kept, list_id: "l2" })).rejects.toThrow(errors.eventChoice(["Card"], ["Board"]));
+  expect(await stored()).toEqual(first);
+  // Both boards can have a list with this ID.
+  const next = { board_id: "Efgh5678", list_id: "topics", note: "hi" };
+  expect(await save(next, ["list_id"])).toEqual(next);
+  expect((await stored()).some((item) => "chosen" in item)).toBe(false);
+  expect(await save({ board_id: "Abcd1234", list_id: "l2", card_id: "c2" })).toEqual({ board_id: "Abcd1234", list_id: "l2", card_id: "c2" });
+  expect(await save({ board_id: "Efgh5678" })).toEqual({ board_id: "Efgh5678" });
 });
 
 // Closest: "an event of any connected service starts one thread…", whose prompt names nothing, and the variables of Convoy's own triggers in runs.test.ts.
@@ -4129,7 +4167,8 @@ test("a call to Composio that didn't end, or couldn't be made, is made up for", 
   });
   await pause(true);
   vi.stubGlobal("fetch", request);
-  await settle();
+  // The save that arrives last starts it over once more.
+  await settle(5000);
   expect([asked(request), await source()]).toEqual([["off", "on"], expect.objectContaining({ wanted: true, triggerId })]);
 
   // Calls were off when it was paused.
@@ -4351,6 +4390,13 @@ function openCalls() {
   return seen;
 }
 
+/** Takes the jobs that are due from the scheduler, to run them one by one. */
+const dueJobs = (t: Awaited<ReturnType<typeof eventFixture>>["t"], part: string) => t.run(async (ctx) => {
+  const jobs = (await ctx.db.system.query("_scheduled_functions").collect()).filter(({ name, state, scheduledTime }) => name.includes(part) && state.kind === "pending" && scheduledTime < Date.now() + 1000);
+  for (const { _id } of jobs) await ctx.scheduler.cancel(_id);
+  return jobs.map(({ args }) => args[0]);
+});
+
 // Closest: "a call to Composio that didn't end…", with one call after the other. Here something is decided while one is open, or no connection is left to decide for.
 test.each(["a late refusal", "a late ID", "an answer without an ID", "calls that were off", "a connection that is gone", "a sign-in that didn't end", "a call that never ended", "a last call that never ended"])("nothing stays on at Composio that nobody needs, after %s", { timeout: 20_000 }, async (what) => {
   const { asUser, org, projectId, whole, settle, on, create, sources, gatewayAccountId, t } = await eventFixture();
@@ -4364,13 +4410,8 @@ test.each(["a late refusal", "a late ID", "an answer without an ID", "calls that
   /** Saves something while a call is open, and starts what follows from it. */
   const meanwhile = async (change?: () => Promise<unknown>) => {
     await change?.();
-    const due = (part: string) => t.run(async (ctx) => {
-      const jobs = (await ctx.db.system.query("_scheduled_functions").collect()).filter(({ name, state, scheduledTime }) => name.includes(part) && state.kind === "pending" && scheduledTime < Date.now() + 1000);
-      for (const { _id } of jobs) await ctx.scheduler.cancel(_id);
-      return jobs.map(({ args }) => args[0]);
-    });
-    for (const args of await due("events:sync")) await t.mutation(internal.integrations.events.sync, args);
-    for (const args of await due("events:apply")) await t.action(internal.integrations.events.apply, args);
+    for (const args of await dueJobs(t, "events:sync")) await t.mutation(internal.integrations.events.sync, args);
+    for (const args of await dueJobs(t, "events:apply")) await t.action(internal.integrations.events.apply, args);
   };
   if (what === "a late refusal") next.push({ during: () => meanwhile(() => asUser.mutation(automations.update, { automationId, name: "Reply" })), answer: new Response("{}", { status: 400 }) }, { answer: new Response("{}", { status: 503 }) });
   if (what === "a late ID") next.push({ during: async () => { for (const paused of [true, undefined, false, true]) await meanwhile(paused === undefined ? undefined : () => pause(paused)); } });
@@ -4539,6 +4580,11 @@ test("what Composio has on ends up as the automations need it, whatever fails on
   await again();
   await settle(90 * 60_000);
   expect(asks()).toBe(3 + 4);
+  // Two saves before either one's first call are one, also when the first call ends before the second could start: the last one counts.
+  for (let save = 0; save < 2; save++) await t.mutation(internal.integrations.events.sync, { projectId });
+  for (const args of await dueJobs(t, "events:apply")) await t.action(internal.integrations.events.apply, args);
+  await settle(90 * 60_000);
+  expect(asks()).toBe(3 + 4 + 4);
   // No clear answer: the same.
   const calls = failing(503);
   await asUser.mutation(automations.update, { automationId, trigger, review: await reviewOf(automationId) });
