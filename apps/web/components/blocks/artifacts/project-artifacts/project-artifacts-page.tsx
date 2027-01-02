@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type ComponentProps, type FocusEvent, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type FocusEvent, type RefObject } from "react";
 import { useMutation, useQuery } from "convex/react";
 // Pins each loaded page's end, so a rerun can't skip or repeat rows across pages (merged streams don't record it).
 import { usePaginatedQuery } from "convex-helpers/react";
@@ -47,20 +47,21 @@ import { setResourceDragPayloads } from "@/lib/tasks/resource-drag";
 import { showConvexErrorToast } from "@/lib/errors";
 import { formatCompactRelativeTime } from "@/lib/format-relative-time";
 import { AppLink, appRoute, href, useNavigation, useRouteParams } from "@/lib/navigation";
-import { folderDistinctions } from "@/lib/artifacts/naming";
+import { folderDistinctions, ROOT_NAME, toNameSearch } from "@/lib/artifacts/naming";
 import { copyArtifactLink } from "@/lib/artifacts/share-link";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { DeleteArtifactDialog } from "@/components/blocks/artifacts/delete-artifact-dialog";
-import { FolderIcon } from "@/components/blocks/artifacts/folder-icon";
-import { copyId, FolderBreadcrumb, FolderDialog, FolderItem, HOVER_ONLY, PrivateLock, type ArtifactFolder, type DragProps, type FolderDialogTarget } from "./artifact-folders";
+import { copyId, FolderBreadcrumb, FolderDialog, FolderItem, HOVER_ONLY, ItemLocation, PrivateLock, type ArtifactFolder, type DragProps, type FolderDialogTarget } from "./artifact-folders";
 import { ArtifactSelectionToolbar, DeleteSelectionDialog, iconUnderCheckbox, ItemCheckbox, SELECTED_ITEM, selectLinkProps, SelectMenuItem, setSelectionDragImage, useArtifactSelection, type ItemSelect } from "./artifact-selection";
 
 const PAGE_SIZE = 40;
 const CARD_GRID = "grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3";
 // Short cards, so phones fit two across.
 const FOLDER_GRID = cn(CARD_GRID, "max-sm:grid-cols-2");
+// A search result's card also says where the folder is, on the same line.
+const FOUND_FOLDER_GRID = cn(CARD_GRID, "grid-cols-[repeat(auto-fill,minmax(16rem,1fr))]");
 const EMPTY_ITEM_ID = "empty";
 const LAYOUT_STORAGE_KEY = "project-artifacts-layout";
 
@@ -91,6 +92,9 @@ type Owner = keyof typeof OWNERS;
 const readLayout = (): Layout => (readLocalString(LAYOUT_STORAGE_KEY) === "list" ? "list" : "grid");
 
 type ArtifactSummary = FunctionReturnType<typeof api.artifacts.artifacts.listProjectArtifacts>["page"][number];
+
+/** One in the open folder, or one a search found, with its `path`. */
+type ShownFolder = ArtifactFolder & Partial<Pick<FunctionReturnType<typeof api.artifacts.artifactFolders.search>[number], "path">>;
 
 const toFolderMove = ({ _id, name, parentId, visibility }: ArtifactFolder): PickerItem => ({ kind: "folder", id: _id, name, folderId: parentId ?? null, onlyInto: visibility });
 
@@ -167,8 +171,7 @@ export function ProjectArtifactsPage() {
   const [type, setType] = useState<TypeFilter>("all");
   const [sort, setSort] = useState<Sort>("updatedAt");
   const [owner, setOwner] = useState<Owner>("anyone");
-  // The server searches letter and digit runs only (normalizeArtifactSearch); punctuation alone is no search.
-  const searchTerms = /[\p{L}\p{N}]/u.test(query) ? query.trim() : "";
+  const searchTerms = toNameSearch(query);
   const debouncedSearch = useDebounce(searchTerms, 200);
   // Clearing takes effect at once, so an opened folder doesn't wait out the delay.
   const search = searchTerms && debouncedSearch;
@@ -200,11 +203,13 @@ export function ProjectArtifactsPage() {
   const folderId = openFolder?._id;
   // What is created in a private folder is private too (docs/specs/project-artifacts.md#private-folders).
   const isPrivateFolder = openFolder?.visibility === "private";
-  const folders = useLastResolvedValue({
+  const folders = useLastResolvedValue<ArtifactFolder[]>({
     cacheKey: folderCacheKey && `project-artifact-folders:${folderCacheKey}`,
     enabled: true,
     value: useQuery(api.artifacts.artifactFolders.list, projectId && !search ? { projectId, ...(folderParam !== null && { parentId: folderParam }) } : "skip"),
   });
+  // A search takes the folder list's place, so it is one subscription either way.
+  const foundFolders = useQuery(api.artifacts.artifactFolders.search, projectId && search ? { projectId, search } : "skip");
   const { results, status, loadMore } = usePaginatedQuery(
     api.artifacts.artifacts.listProjectArtifacts,
     projectId
@@ -213,20 +218,23 @@ export function ProjectArtifactsPage() {
       : "skip",
     { initialNumItems: PAGE_SIZE }
   );
-  // A new search or filter keeps the last cards up until its first match or its end. Search results are
-  // cached apart: they come from every folder, so the open one must not show them as its own.
-  const isPending = status === "LoadingFirstPage" || (results.length === 0 && status !== "Exhausted");
+  // A new search or filter keeps the last cards up until its first match or its end, and a search until its folders are there too.
+  // Search results are cached apart: they come from every folder, so the open one must not show them as its own.
+  const isPending = status === "LoadingFirstPage" || (results.length === 0 && status !== "Exhausted") || (search !== "" && foundFolders === undefined);
   const files = useLastResolvedValue({
     cacheKey: folderCacheKey && `project-artifacts:${folderCacheKey}`,
     enabled: true,
     value: isPending || search ? undefined : results,
   });
+  // One object per answer: the cache is written when it changes.
+  const answer = useMemo(() => (foundFolders ? { files: results, folders: foundFolders } : undefined), [results, foundFolders]);
   const found = useLastResolvedValue({
     cacheKey: projectCacheKey && search ? `project-artifacts-search:${projectCacheKey}` : null,
     enabled: true,
-    value: isPending || !search ? undefined : results,
+    value: isPending || !search ? undefined : answer,
   });
-  const shown = found ?? files;
+  const shown = found?.files ?? files;
+  const shownFolders: ShownFolder[] | undefined = found?.folders ?? folders;
 
   const sentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -249,7 +257,7 @@ export function ProjectArtifactsPage() {
   const searchRef = useRef<HTMLInputElement>(null);
   const isMobile = useIsMobile();
   const [isCreating, setIsCreating] = useState(false);
-  const itemIds = [...(search ? [] : (folders ?? [])), ...(shown ?? [])].map((item) => item._id);
+  const itemIds = [...(shownFolders ?? []), ...(shown ?? [])].map((item) => item._id);
   // Members move, delete and select files and folders on the page (docs/specs/project-artifacts.md#moving).
   const canMove = projectId !== undefined && readOnlyReason === null;
   const { onFocusCapture, onFolderCreated } = useFocusAfterRemoval({
@@ -259,7 +267,7 @@ export function ProjectArtifactsPage() {
     isDialogOpen: moveTarget !== null || folderDialog !== null || deleteTarget !== null || deleteSelection !== null,
     fallback: searchRef,
   });
-  const selection = useArtifactSelection({ itemIds, isLoading: folders === undefined || shown === undefined || isPending, scope: folderParam ?? "", enabled: canMove, onDelete: () => deleteSelected() });
+  const selection = useArtifactSelection({ itemIds, isLoading: shownFolders === undefined || shown === undefined || isPending, scope: folderParam ?? "", enabled: canMove, onDelete: () => deleteSelected() });
   // Viewers get no create actions (docs/specs/read-only-viewer-ux.md); while the role loads they show disabled.
   const showCreate = myRole === undefined || readOnlyReason === null;
   const canCreate = projectId !== undefined && readOnlyReason === null && !isCreating && (folderParam === null || folderId !== undefined);
@@ -300,8 +308,6 @@ export function ProjectArtifactsPage() {
     ...(pinFor?.(artifact)?.isPinned && { isPinned: true }),
     ...onlyInto(artifact),
   });
-  // Search results are files only.
-  const shownFolders = search ? [] : folders;
   const shownItems = () => [...(shownFolders ?? []).map(toFolderMove), ...(shown ?? []).map(toFileMove)];
   const selectedItems = () => shownItems().filter((item) => selection.isSelected(item.id));
   const isTooMany = (items: PickerItem[]) => {
@@ -315,7 +321,9 @@ export function ProjectArtifactsPage() {
     return items.map((item) => ({ ...(now.get(item.id) ?? item), folderId: item.folderId }));
   };
   const deleteSelected = () => {
-    const items = selectedItems();
+    // A search can show a folder next to what is in it: that goes first, so the folder is empty by its turn.
+    const depth = new Map(shownFolders?.map((folder) => [folder._id as string, folder.path?.length ?? 0]));
+    const items = selectedItems().sort((a, b) => (depth.get(b.id) ?? Number.MAX_SAFE_INTEGER) - (depth.get(a.id) ?? Number.MAX_SAFE_INTEGER));
     if (!isTooMany(items)) setDeleteSelection(items.map(({ kind, id }) => ({ kind, id }) as ArtifactBatchItem));
   };
   // An item outside the selection drags alone and leaves the selection as it is.
@@ -367,16 +375,19 @@ export function ProjectArtifactsPage() {
   const createFolder = () => projectId && setFolderDialog({ kind: "create", projectId, parentId: folderId, visibility: isPrivateFolder ? "private" : "team" });
   const createDocument = () => void create(async () => ({ name: "Untitled" }), "Could not create the document");
   const distinctions = folderDistinctions(shownFolders ?? []);
-  const folderItem = (folder: ArtifactFolder) => (
+  const folderItem = (folder: ShownFolder) => (
     <FolderItem
       key={folder._id}
       folder={folder}
       distinction={distinctions.get(folder._id)}
+      path={folder.path}
       layout={layout}
       link={appRoute.projectArtifacts(organizationSlug, projectAlias, folder._id)}
       drop={moveDrops.dropTarget({ ...toDestination(folder), distinction: distinctions.get(folder._id) })}
       dragProps={dragProps(toFolderMove(folder))}
       select={selection.forItem(folder._id)}
+      // The open folder, found by a search: its link leads to this page, so only the results have to go.
+      onOpen={folder._id === folderId ? () => setQuery("") : undefined}
       onMove={canMove ? () => setMoveTarget([toFolderMove(folder)]) : null}
       onEdit={canMove ? () => setFolderDialog({ kind: "edit", folder }) : null}
       onDelete={canMove ? () => setFolderDialog({ kind: "delete", folder }) : null}
@@ -389,7 +400,7 @@ export function ProjectArtifactsPage() {
     <FileItem
       key={artifact._id}
       artifact={artifact}
-      location={found && (artifact.folderName ?? "Artifacts")}
+      location={found && (artifact.folderName ?? ROOT_NAME)}
       pin={pinFor?.(artifact) ?? null}
       select={selection.forItem(artifact._id)}
       onMove={canMove ? () => setMoveTarget([toFileMove(artifact)]) : null}
@@ -416,7 +427,7 @@ export function ProjectArtifactsPage() {
             path={folderPath ?? undefined}
             organizationSlug={organizationSlug}
             projectAlias={projectAlias}
-            dropTarget={(folder) => moveDrops.dropTarget(folder ? toDestination(folder) : { folderId: null, folderName: "Artifacts" })}
+            dropTarget={(folder) => moveDrops.dropTarget(folder ? toDestination(folder) : { folderId: null, folderName: ROOT_NAME })}
           />
         ) : (
           <h1 className="min-w-0 truncate text-sm font-medium">Artifacts</h1>
@@ -498,7 +509,7 @@ export function ProjectArtifactsPage() {
               </div>
             ) : null
           ) : folderItems.length > 0 ? (
-            <div role="group" aria-label="Folders" className={cn("mb-4", FOLDER_GRID)}>
+            <div role="group" aria-label="Folders" className={cn("mb-4", found ? FOUND_FOLDER_GRID : FOLDER_GRID)}>
               {folderItems}
             </div>
           ) : null}
@@ -506,7 +517,7 @@ export function ProjectArtifactsPage() {
           {shownFolders === undefined && folderParam === null && layout === "grid" ? <FoldersSkeleton /> : null}
           {isLoadingFiles ? (
             <ArtifactsSkeleton layout={layout} />
-          ) : shown.length === 0 && folderItems.length > 0 && !isFiltered ? null : shown.length === 0 ? (
+          ) : shown.length === 0 && folderItems.length > 0 && type === "all" && owner === "anyone" ? null : shown.length === 0 ? (
             <EmptyState
               variant={isFiltered ? "default" : "panel"}
               titleAs={isFiltered ? "h3" : "h2"}
@@ -765,16 +776,6 @@ function ArtifactActions({
       </DropdownMenu>
       {isRow ? null : pinButton}
     </div>
-  );
-}
-
-function ItemLocation({ name, color, className }: { name: string | undefined; color: string | undefined; className?: string }) {
-  if (name === undefined) return null;
-  return (
-    <span title={name} className={cn("flex min-w-0 items-center gap-1 text-xs text-muted-foreground", className)}>
-      <FolderIcon color={color} className="size-3" />
-      <span className="truncate">{name}</span>
-    </span>
   );
 }
 

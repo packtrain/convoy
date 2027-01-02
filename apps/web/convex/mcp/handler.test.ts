@@ -4954,6 +4954,13 @@ describe("handleMcpRequest artifact tools", () => {
     ]);
     runQuery.mockResolvedValueOnce(null);
     expect(JSON.stringify(await call("list_artifact_folders", { parentId: "folder_gone" }))).toContain("Folder not found");
+    runQuery.mockResolvedValueOnce([{ ...row, parentId: "folder_0", path: [{ _id: "folder_0", name: "Team", visibility: "team" }] }]);
+    const found = await call("list_artifact_folders", { search: "rep" });
+    expect(JSON.parse((found?.result as { content: { text: string }[] }).content[0].text)).toEqual([
+      { _id: "folder_1", name: "Reports", parentId: "folder_0", visibility: "team", color: "#3b82f6", path: ["Team"] },
+    ]);
+    expect(runQuery).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.search, { projectId: "url_project_456", search: "rep", apiKey: "sk_user_test" });
+    expect((await call("list_artifact_folders", { search: "rep", parentId: "folder_1" }))?.error?.code).toBe(-32602);
 
     const created = await call("create_artifact_folder", { name: "Weekly", parentId: "folder_1" });
     expect(JSON.parse((created?.result as { content: { text: string }[] }).content[0].text)).toEqual({ folderId: "folder_2" });

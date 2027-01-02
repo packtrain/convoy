@@ -3,6 +3,8 @@ import type { Doc, Id } from "../../_generated/dataModel";
 
 type Ctx = QueryCtx | MutationCtx;
 
+export const MAX_PINNED_ARTIFACTS = 20;
+
 /** The project's pins, oldest first, at most `limit` (docs/specs/project-artifacts.md#pins). */
 export async function listArtifactPinsByProject(ctx: Ctx, projectId: Id<"projects">, limit: number): Promise<Doc<"artifactPins">[]> {
   return ctx.db
@@ -18,7 +20,7 @@ export async function getArtifactPin(ctx: Ctx, artifactId: Id<"artifacts">): Pro
     .unique();
 }
 
-export async function insertArtifactPin(ctx: MutationCtx, artifact: Doc<"artifacts">, userId: Id<"users">): Promise<void> {
+async function insertArtifactPin(ctx: MutationCtx, artifact: Doc<"artifacts">, userId: Id<"users">): Promise<void> {
   await ctx.db.insert("artifactPins", {
     projectId: artifact.projectId,
     artifactId: artifact._id,
@@ -27,6 +29,14 @@ export async function insertArtifactPin(ctx: MutationCtx, artifact: Doc<"artifac
     pinnedAt: Date.now(),
     pinnedBy: userId,
   });
+}
+
+/** Pins a Team project artifact, unless it is pinned. False when the project has no room for another pin. */
+export async function addArtifactPin(ctx: MutationCtx, artifact: Doc<"artifacts">, userId: Id<"users">): Promise<boolean> {
+  if (await getArtifactPin(ctx, artifact._id)) return true;
+  if ((await listArtifactPinsByProject(ctx, artifact.projectId, MAX_PINNED_ARTIFACTS)).length >= MAX_PINNED_ARTIFACTS) return false;
+  await insertArtifactPin(ctx, artifact, userId);
+  return true;
 }
 
 /** Unpins: on request, and when the artifact goes private, into a task, or away. */

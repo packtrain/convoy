@@ -140,6 +140,8 @@ absent `color` (OS-3509) no color.
   folders. `[projectId, parentId, createdBy, visibility, nameSortKey]`
   (OS-3497) lists one member's private ones. Without it each page load would
   read every member's private root folders, and rerun when one of them changes.
+- `search_name` on `name`, filter fields `projectId`, `visibility`, `createdBy`
+  (OS-3501): [searching folders](#searching-folders).
 - `createdBy` is the owner. A subfolder copies its parent's visibility, and
   only the owner can create in a private folder, so a private folder and all
   its subfolders have one owner.
@@ -326,6 +328,27 @@ renaming, deleting, and browsing team folders, OS-3496
   loses its `folderId`. A task artifact moved to the project lands in the
   folder the move names, or at the root.
 
+### Searching folders
+
+OS-3501. `artifactFolders.search` finds a project's folders by name, at any
+depth. The Artifacts page, the move picker, the CLI, and MCP all use it.
+
+- **It matches as the file search does:** whole words, and the start of the last
+  one, through the `search_name` index (`name`, filtered by `projectId`,
+  `visibility`, `createdBy`). "view" doesn't find "Interviews". Reading every
+  folder on each search would find it, at a cost that grows with the project.
+- **Two searches, like the list's two ranges:** the caller's own private folders
+  and the team's, the best 25 of each, private ones first. So nobody gets a name
+  or a count of someone else's private folder.
+- **Each result has its `path`:** the folders above it from the root down, as
+  `getPath` returns them, without the folder itself. They are all visible to the
+  caller, since a folder has the visibility and owner of the one it is in. A
+  folder above several results is read once.
+- **Cost:** at most 50 folders and the ones above them per search, and none
+  without one. On the page the search replaces the folder list's subscription,
+  and in the picker the open level's, 200 ms after the last keystroke. The CLI
+  and MCP read once.
+
 ### Folder colors
 
 OS-3509. A folder can have a color from the extended palette, as Lists do. The
@@ -337,8 +360,9 @@ server rejects any other value.
   marks a private folder.
 - **Only the icon is colored**, never the card or row: a full-color outline and
   a light fill. It shows wherever the folder's own icon does: on the Artifacts
-  page in the grid, the list, and the folder name of a search result, and in the
-  "Move to…" picker. The breadcrumb has no icon. A folder without a color keeps
+  page in the grid, the list, and the folder name of a search result, in the
+  "Move to…" picker, and in the breadcrumb's "…" menu. The breadcrumb itself has
+  no icon. A folder without a color keeps
   the muted outline.
 - **Every color is visible in both themes.** Pale yellow on a white card has a
   contrast of 1.3:1, and dark purple on a dark one 2.5:1. So the outline keeps
@@ -489,6 +513,54 @@ or with a picker.
   item itself moved meanwhile, the picker closes, since it started from a
   place the item has left. The picker subscribes to the level it shows, only
   while it is open.
+- **Search in the picker** (OS-3501): a field at the top, with focus when the
+  picker opens, except on touch, where the keyboard would cover the list. Results
+  [from every folder](#searching-folders) take the level's place, each with the
+  folder it is in, and the full path in its tooltip. The ones that can't take the
+  item are left out: folders of the other visibility, a moved folder, and
+  everything in it. Arrow keys go through them. A result opens like any folder,
+  with focus on Move here. Until one is open, Move here and New folder are
+  disabled. Until the answer to what is typed is there, no folder opens, so a quick
+  Enter can't pick one from an older list. Escape clears the search first, then
+  closes the picker.
+- **New folder in the picker** (OS-3501): a button beside Cancel puts a name field
+  above the list. The folder is created in the one shown, with its visibility, and
+  opens, with focus on Move here. At the root it is a team folder, or a private
+  one if nothing in the move could go into a team folder. The field's label says
+  which. It has no color choice; Edit… has. Escape leaves the name, not the picker.
+  The folder stays if the move is then canceled. If the folder shown is deleted
+  while the name is typed, creating fails with "Folder not found", so a private
+  folder's name never ends up at the root.
+
+### Undo
+
+OS-3501. The toast after a move, of one item or several, has **Undo** for 10
+seconds. It calls `artifacts.batch.undoMove` with what the move answered: each
+item's old folder and visibility, and whether it lost its pin.
+
+- **It puts back the place, the team's access, and the pin.** A file that turned
+  private on its way into a private folder is a Team file again, and pinned again
+  if it was. The toast then says so: "The team sees it again". Moving it back by
+  hand would leave it private. The pin goes to the end of the sidebar's list,
+  since its old position isn't kept.
+- **Same checks as the move,** one item at a time, and what can go back goes. An
+  item that was moved again stays where it is. So does one whose old folder is
+  gone: the root would be a third place, where nobody put it. "2 of 3 moved back"
+  lists the reasons, as for a move. A full sidebar keeps the file unpinned, and
+  the toast says that.
+- **Only an item's last move can be undone,** even if a later one took it back to
+  the same folder. The app remembers the last move of each item and leaves it out of
+  an older toast's Undo. It doesn't notice a round trip made by the CLI or in another
+  tab while the toast is up. That would take a counter on every row.
+- **A file shared or made private since the move stays where it is.** That was a
+  separate choice, and Undo must not override it. So the server makes a file Team
+  only when the move itself put it into a private folder, where only its owner can
+  reach it, and never inside a private folder.
+- **Only moves between folders and the root have it.** A move from or to a task
+  asks first and has no Undo.
+- **No CLI command or MCP tool.** Undo belongs to a toast that is on screen for
+  seconds. `move --json` prints each item's old place for several, and `move`,
+  `update --team`, and `pin` put it back.
 
 ### Several at once
 
@@ -507,7 +579,7 @@ files and folders in one mutation. The page, the CLI, and MCP share them.
 - **Order matters for folders.** A delete refuses a folder that holds something,
   even if that is later in the same call. Put what is inside first.
 - `move` answers `{ moved, failed }`. Each moved item has `from`, with the task,
-  folder, and visibility it had, and `unpinned`: what an undo (OS-3501) needs to
+  folder, and visibility it had, and `unpinned`: what [Undo](#undo) needs to
   put it back. `remove` answers `{ removed, failed }`.
 - **The limit is 100**, files and folders together. Deletes and moves between
   folders read only small rows, and the way down to the destination once, so a full
@@ -530,8 +602,8 @@ files and folders in one mutation. The page, the CLI, and MCP share them.
     private and how many of them leave the team's sidebar, for example "2 files
     become private, and 1 leaves the team's sidebar: only you and your agents
     will see them." A second line counts what can't go in and stays. A private
-    folder under the pointer shows the first part, or "No file changes who sees
-    it".
+    folder under the pointer shows the first part, or "No file becomes
+    private".
   - One toast reports the result: "3 files and 1 folder moved to "Design"", or
     "2 of 3 moved to "Drafts"" with a line for each reason, such as "1 file left
     out: only the owner can move a file into a private folder". What went leaves the
@@ -835,17 +907,29 @@ sidebar's **Artifacts** row sits under Threads.
     tooltip of its own.
   - Type, Owner, and Sort apply to files only; folders stay in view so you can
     keep browsing. With no matching file they show above "No artifacts match".
-  - A search replaces both with matches from the whole project. Opening another
+  - A search replaces both with matches from the whole project,
+    [folders](#searching-folders) first. Type and Owner still apply to files
+    only. Folders and files show together once both are there, so nothing shifts.
+    Opening another
     folder ends the search and closes an open dialog. Each result names its
     folder ("Artifacts" at the root). In a list row the folder is muted text
-    right after the name and badge, and on phones under them. Inside a folder a
+    right after the name and badge, and on phones under them. A folder's card
+    has it on its one line, so the cards are wider, one across on phones, and the
+    tooltip has the full path. Found folders with one name in different places get
+    no date, since where they are tells them apart. The checkbox and the `...`
+    button name the place too. Opening the folder the page already shows ends the
+    search.
+    A folder and what is in it can both be results. Deleting both deletes what is
+    inside first. Inside a folder a
     line above them says "Results from all folders". `listProjectArtifacts`
     adds `folderName` and `folderColor` for a search with `withFolderNames`, one
     read per distinct folder. Only this page asks: a search can match 200 files, and the
     composer and MCP show no folder.
   - Inside a folder the header is a breadcrumb: `Artifacts > Design > Q3`. The
     folder and the two above it always show, and deeper paths fold the rest
-    into a "…" that opens nothing: every link says where it leads. Phones show
+    into a "…". It opens a menu of those folders, from the outermost in, each a
+    link with its icon in the folder's color (OS-3501). It is no drop target of its own:
+    like the rest of the header, it takes a task's artifact into the open folder. Phones show
     the root, "…", the parent, and the folder.
   - New document, Private document, and Upload create in the open folder.
     **New folder** is in the same menu, and at the root **Private folder**. In a
@@ -1207,7 +1291,7 @@ alias for existing scripts.
   exits 1 if anything stayed. Files and folders have their own commands, so one
   call can't mix them.
 - `threads <id>`: the threads about the artifact ([artifact sidebar](#artifact-sidebar)).
-- `folders list [--parent <folderId>]`, `folders create --name <name>
+- `folders list [--parent <folderId> | --search <text>]`, `folders create --name <name>
   [--parent <folderId>] [--color <hex>] [--private]`, `folders update <folderId>
   [--name <name>] [--color <hex> | --clear-color]`, `folders delete <folderId...>`
   (OS-3495), and `folders move <folderId...> (--to-folder <folderId> | --to-root)`
@@ -1216,7 +1300,10 @@ alias for existing scripts.
   `--parent`, the root's folders. It marks a private folder with `private` and
   ends a colored one's line with the color. `--private` (OS-3497) is for a folder at the root; with
   `--parent` a folder has its parent's visibility anyway, and `--private` in a
-  team folder fails.
+  team folder fails. `list --search` (OS-3501) finds [folders by
+  name](#searching-folders) in the whole project, so it doesn't combine with
+  `--parent`. Each line ends in where the folder is, `in Design / Q3` or `at the
+  root`, and `--json` has the `path`.
 - `create --folder` means a project artifact in that folder, Team unless
   `--private` or the folder is private, and takes the folder's project when no `--project` names one.
   `list --folder` lists the files directly in it. Neither combines with a
@@ -1256,13 +1343,15 @@ new name and, for existing configs, its old `*_task_artifact*` name
   passed.
 - New tool: `list_artifact_versions { artifactId }`, the first 100
   versions without content (OS-2864, with `versionId` on `get_artifact`).
-- Folders (OS-3495): `list_artifact_folders { parentId? }`,
+- Folders (OS-3495): `list_artifact_folders { parentId?, search? }`,
   `create_artifact_folder { name, parentId?, visibility?, color? }`,
   `update_artifact_folder { folderId, name?, color? }`, `delete_artifact_folder { folderId }`. `create_artifact`
   and `list_artifacts` take `folderId`, and summaries carry it. Listing a
   missing folder fails, as on the CLI. OS-3497 added `visibility` to
   `create_artifact_folder` and to each listed folder. OS-3509 added `color` there
-  and to `update_artifact_folder`, where null clears it. OS-3496 added `move_artifact_folder
+  and to `update_artifact_folder`, where null clears it. OS-3501 added `search`, which
+  [finds folders by name](#searching-folders) in the whole project and gives each a
+  `path` of the folder names above it. It doesn't combine with `parentId`. OS-3496 added `move_artifact_folder
   { folderId, parentId }`, with null for the root. It is its own tool, like
   `move_artifact`, so a rename and a move can't half succeed. `create_artifact` with a `folderId` and
   no `projectId` uses the folder's project. A team
@@ -1292,4 +1381,3 @@ commands already emit the event through the same mutations.
 - Per-user pins (a `userId` on `artifactPins`).
 - Search over artifact content, and artifacts in the command palette (OS-2858).
 - Live co-editing; descriptions come first in OS-2849.
-- Searching folder names.

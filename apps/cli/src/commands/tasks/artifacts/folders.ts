@@ -15,7 +15,8 @@ import { printBatchResult } from "./formatters.js";
 
 // `convoy artifacts folders` (docs/specs/project-artifacts.md#cli). Names can repeat, so every command takes IDs.
 
-type ArtifactFolder = FunctionReturnType<typeof api.artifacts.artifactFolders.list>[number];
+type FolderPath = { name: string }[];
+type ArtifactFolder = FunctionReturnType<typeof api.artifacts.artifactFolders.list>[number] & { path?: FolderPath };
 
 interface ParentOptions extends OutputOptions {
   org?: string;
@@ -29,23 +30,32 @@ export async function requireListedFolder(client: Pick<ConvoyClient, "query">, p
 
 const parentArgs = (parent: string | undefined): { parentId?: Id<"artifactFolders"> } => (parent === undefined ? {} : { parentId: parseId<"artifactFolders">(parent, "parentId") });
 
+/** Where a found folder is: " in Design / Q3". */
+const location = (path: FolderPath | undefined) => (path ? (path.length > 0 ? ` in ${path.map(({ name }) => plain(name)).join(" / ")}` : " at the root") : "");
+
 const listCommand = addGlobalOptions(
   addOutputOptions(
     new Command("list")
-      .description("List the team's folders and your private ones directly in a folder, or at the project's root, by name")
+      .description("List the team's folders and your private ones directly in a folder, or at the project's root, by name; or find them by name in every folder")
       .option("--parent <folderId>", "Folder to look in (default: the root)")
+      .option("--search <text>", "Find folders anywhere in the project by words of their name; the last one can be just its start. Shows up to 25 team and 25 private folders, each with where it is. Not with --parent")
       .option("--org <org>", "Organization ID or slug (used with --project alias)")
   )
-).action(async (options: ParentOptions, cmd: Command) => {
+).action(async (options: ParentOptions & { search?: string }, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client, config }) => {
     const parent = parentArgs(options.parent);
+    const search = parseOptionalNonEmptyString(options.search, "Search");
+    if (search !== undefined && parent.parentId) throw new Error("Pass either --parent or --search, not both: a search covers every folder.");
     const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);
     if (parent.parentId) await requireListedFolder(client, projectId, parent.parentId);
-    const folders: ArtifactFolder[] = await client.query(api.artifacts.artifactFolders.list, { projectId, ...parent });
+    const folders: ArtifactFolder[] =
+      search === undefined
+        ? await client.query(api.artifacts.artifactFolders.list, { projectId, ...parent })
+        : await client.query(api.artifacts.artifactFolders.search, { projectId, search });
     printOutput(resolveOutputMode(options), folders, (value) => {
-      console.log(chalk.bold(options.parent ? `\nFolders in ${options.parent}` : "\nFolders"));
+      console.log(chalk.bold(options.parent ? `\nFolders in ${options.parent}` : search === undefined ? "\nFolders" : `\nFolders matching "${plain(search)}"`));
       if (value.length === 0) console.log("  (none)");
-      for (const folder of value) console.log(`  - ${plain(folder.name)} (${folder._id})${folder.visibility === "private" ? " private" : ""}${folder.color ? ` ${folder.color}` : ""}`);
+      for (const folder of value) console.log(`  - ${plain(folder.name)} (${folder._id})${folder.visibility === "private" ? " private" : ""}${folder.color ? ` ${folder.color}` : ""}${location(folder.path)}`);
       console.log();
     });
   });

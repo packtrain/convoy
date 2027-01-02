@@ -51,7 +51,7 @@ Commands covered:
 - `convoy artifacts pin <artifactId>`, `convoy artifacts unpin <artifactId>`
 - `convoy artifacts versions <artifactId>`, `convoy artifacts restore <artifactId> --version <versionId>`
 - `convoy artifacts delete <artifactIds...>`
-- `convoy artifacts folders list [--parent <folderId>]`
+- `convoy artifacts folders list [--parent <folderId> | --search <text>]`
 - `convoy artifacts folders create --name <name> [--parent <folderId>] [--color <hex>] [--private]`
 - `convoy artifacts folders update <folderId> [--name <name>] [--color <hex> | --clear-color]`
 - `convoy artifacts folders move <folderIds...> (--to-folder <folderId> | --to-root)`
@@ -758,6 +758,8 @@ does not repeat". `--limit` takes a whole number from 1.
   `create`, `update`, `move` and `remove` ([project-artifacts.md](project-artifacts.md#folders)).
 - `list` and `create` use the project (`--project`, else the configured one);
   `--parent <folderId>` is the folder to look or create in, else the root.
+- `list --search <text>` calls `artifacts.artifactFolders.search` instead and prints
+  where each folder is. It fails together with `--parent`.
   A missing folder fails with "Folder not found", here and in `artifacts list --folder`.
 - `create --private` makes a private folder. `list` text output marks a private
   folder with `private` and ends a colored one's line with its color; `--json`

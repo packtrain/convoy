@@ -71,15 +71,51 @@ export async function listVisibleArtifactFolders(
   ).take(limit);
 }
 
+type FolderReader = (folderId: Id<"artifactFolders">) => Promise<Doc<"artifactFolders"> | null>;
+
 /** The folder and the ones above it, from the root down: one read per level. */
-export async function listArtifactFolderPath(ctx: Ctx, folder: Doc<"artifactFolders">): Promise<Doc<"artifactFolders">[]> {
+export async function listArtifactFolderPath(
+  ctx: Ctx,
+  folder: Doc<"artifactFolders">,
+  read: FolderReader = (folderId) => ctx.db.get("artifactFolders", folderId)
+): Promise<Doc<"artifactFolders">[]> {
   const path = [folder];
   for (let parentId = folder.parentId; parentId; parentId = path[0].parentId) {
-    const parent = await ctx.db.get("artifactFolders", parentId);
+    const parent = await read(parentId);
     if (!parent) break;
     path.unshift(parent);
   }
   return path;
+}
+
+const SEARCH_LIMIT_PER_VISIBILITY = 25;
+
+/**
+ * The best name matches anywhere in the project, the user's private folders first, each with the folders above it from the root down.
+ * A folder above several of them is read once (docs/specs/project-artifacts.md#searching-folders).
+ */
+export async function searchArtifactFolders(
+  ctx: Ctx,
+  projectId: Id<"projects">,
+  search: string,
+  userId: Id<"users">
+): Promise<{ folder: Doc<"artifactFolders">; above: Doc<"artifactFolders">[] }[]> {
+  const matching = (visibility: ArtifactVisibility) =>
+    ctx.db
+      .query("artifactFolders")
+      .withSearchIndex("search_name", (q) => {
+        const scoped = q.search("name", search).eq("projectId", projectId).eq("visibility", visibility);
+        return visibility === "private" ? scoped.eq("createdBy", userId) : scoped;
+      })
+      .take(SEARCH_LIMIT_PER_VISIBILITY);
+  const folders = (await Promise.all([matching("private"), matching("team")])).flat();
+  const reads = new Map(folders.map((folder) => [folder._id, Promise.resolve<Doc<"artifactFolders"> | null>(folder)]));
+  const read: FolderReader = (folderId) => {
+    const known = reads.get(folderId) ?? ctx.db.get("artifactFolders", folderId);
+    reads.set(folderId, known);
+    return known;
+  };
+  return Promise.all(folders.map(async (folder) => ({ folder, above: (await listArtifactFolderPath(ctx, folder, read)).slice(0, -1) })));
 }
 
 /** The private artifacts in a folder that holds nothing else. Null when it holds a folder, a team artifact, or more than `limit`. */

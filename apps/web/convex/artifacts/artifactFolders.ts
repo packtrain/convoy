@@ -12,16 +12,18 @@ import {
   listArtifactFolderPath,
   listVisibleArtifactFolders,
   normalizeArtifactFolderId,
+  searchArtifactFolders,
   updateArtifactFolder,
   type ArtifactFolderPatch,
 } from "./lib/artifactFoldersRepo";
 import { MAX_FOLDERS_PER_PARENT, moveFolderTo, removeFolder, requireRoomForFolder } from "./lib/lifecycle";
-import { normalizeArtifactFolderName, validateArtifactFolderColor } from "./lib/normalize";
+import { normalizeArtifactFolderName, normalizeArtifactSearch, validateArtifactFolderColor } from "./lib/normalize";
 import { requireArtifactFolderIn, requireWritableArtifactFolder } from "./lib/permissions";
 import {
   artifactFolderRefValidator,
   artifactFolderValidator,
   artifactVisibilityValidator,
+  foundArtifactFolderValidator,
   toArtifactFolder,
   toArtifactFolderRef,
 } from "./lib/validators";
@@ -39,6 +41,20 @@ export const list = query({
     if (parentId === null) return [];
     // The limit is per visibility, so a full place holds twice that.
     return (await listVisibleArtifactFolders(ctx, args.projectId, parentId, auth.user._id, 2 * MAX_FOLDERS_PER_PARENT)).map(toArtifactFolder);
+  },
+});
+
+/** The folders in the whole project whose name matches, for the page, the move picker, the CLI and MCP. Matches words as the file search does. */
+export const search = query({
+  args: { projectId: v.id("projects"), search: v.string(), apiKey: v.optional(v.string()) },
+  returns: v.array(foundArtifactFolderValidator),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    if (!auth || !(await hasProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.TASK_VIEW))) return [];
+    const terms = normalizeArtifactSearch(args.search);
+    if (!terms) return [];
+    const found = await searchArtifactFolders(ctx, args.projectId, terms, auth.user._id);
+    return found.map(({ folder, above }) => ({ ...toArtifactFolder(folder), path: above.map(toArtifactFolderRef) }));
   },
 });
 

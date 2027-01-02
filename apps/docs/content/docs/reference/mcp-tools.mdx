@@ -1155,6 +1155,7 @@ root without it, by name: the team's and your private ones, each with its
 |---|---|---|---|
 | `projectId` | `string` | No | Defaults to the connection's project. |
 | `parentId` | `string` | No | Folder to look in. Omit for the root. |
+| `search` | `string` | No | Find folders in the whole project by the words of their name; the last word can be just its start. Each result also has `path`, the names of the folders above it. Up to 25 team and 25 private folders. Not with `parentId`. |
 
 ### `create_artifact_folder`
 

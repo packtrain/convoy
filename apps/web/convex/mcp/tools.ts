@@ -2062,12 +2062,13 @@ export function getToolDefinitions(
     {
       name: "list_artifact_folders",
       description:
-        "List the folders of the project's artifacts directly in parentId, or at the root without it, by name: the team's and the user's own private ones, each with its visibility and its color, if it has one. Folder names can repeat, so use IDs.",
+        "List the folders of the project's artifacts directly in parentId, or at the root without it, by name: the team's and the user's own private ones, each with its visibility and its color, if it has one. With search, the folders in the whole project whose name matches, each with the path of folder names above it, empty at the root. Folder names can repeat, so use IDs.",
       inputSchema: {
         type: "object",
         properties: {
           projectId: projectIdProperty,
           parentId: { type: "string", description: "Folder ID to look in. Omit for the root." },
+          search: { type: "string", description: "Words of the folder's name; the last one can be just its start. Not with parentId. Returns up to 25 team and 25 private folders, best matches first." },
         },
       },
     },

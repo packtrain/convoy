@@ -10,17 +10,18 @@ import { getTaskById, patchTask, transferTaskResourceCount } from "../../tasks/l
 import { errors } from "../errors";
 import {
   deleteArtifactFolder,
+  getVisibleArtifactFolderById,
   listArtifactFolderPath,
   listPrivateArtifactFolders,
   listPrivateArtifactsOnlyIn,
   listTeamArtifactFolders,
   moveArtifactFolder,
 } from "./artifactFoldersRepo";
-import { getArtifactPin } from "./artifactPinsRepo";
-import { deleteArtifact, moveArtifact, setArtifactFolder } from "./artifactsRepo";
+import { addArtifactPin, getArtifactPin } from "./artifactPinsRepo";
+import { deleteArtifact, getVisibleArtifactById, moveArtifact, setArtifactFolder, setArtifactVisibility } from "./artifactsRepo";
 import { logArtifactActivity } from "./logger";
 import { requireArtifactAccessAs, requireArtifactFolderIn, requireWritableArtifactFolderAs } from "./permissions";
-import type { ArtifactMoved, ArtifactVisibility } from "./validators";
+import type { ArtifactBatchUndoItem, ArtifactMoved, ArtifactVisibility } from "./validators";
 
 // Moving and deleting one artifact or folder, for the single mutations and the batch ones.
 // Every check runs before the first write: a batch catches a failed item and keeps the rest.
@@ -108,7 +109,7 @@ export async function requireRoomForFolder(
   /** Shared by a batch, so a full place is read once and not once per folder. */
   taken = new Map<string, number>()
 ): Promise<void> {
-  const place = `${projectId}:${visibility}`;
+  const place = `${projectId}:${parentId ?? ""}:${visibility}`;
   const count =
     taken.get(place) ??
     (
@@ -121,7 +122,7 @@ export async function requireRoomForFolder(
   taken.set(place, count + 1);
 }
 
-/** What a batch with one `parentId` reads once: the folders each visibility has there, and the way up from it, which no move into it changes. */
+/** What a batch reads once: the folders each visibility has in a place, and the last destination's way up, which no move into it changes. */
 export type FolderDestinationReads = { taken: Map<string, number>; path?: Doc<"artifactFolders">[] };
 
 export async function moveFolderTo(
@@ -137,11 +138,45 @@ export async function moveFolderTo(
   if (from.folderId === to.parentId) return { from, unpinned: false };
   const parent = to.parentId ? await requireArtifactFolderIn(ctx, folder.projectId, to.parentId, user._id) : null;
   if (parent) ensure(parent.visibility).eq(folder.visibility, errors.ARTIFACT_FOLDER_VISIBILITY);
-  reads.path ??= parent ? await listArtifactFolderPath(ctx, parent) : [];
-  ensure(reads.path.some((above) => above._id === folder._id)).isFalse(errors.ARTIFACT_FOLDER_INTO_ITSELF);
+  if (!parent) reads.path = [];
+  else if (reads.path?.at(-1)?._id !== parent._id) reads.path = await listArtifactFolderPath(ctx, parent);
+  ensure(reads.path?.some((above) => above._id === folder._id)).isFalse(errors.ARTIFACT_FOLDER_INTO_ITSELF);
   await requireRoomForFolder(ctx, { projectId: folder.projectId, parentId: parent?._id, visibility: folder.visibility, userId: user._id }, reads.taken);
   await moveArtifactFolder(ctx, folder._id, parent?._id, user._id);
   return { from, unpinned: false };
+}
+
+/**
+ * Puts back what a move within the project put into `movedTo` (null: the root): its place, and for a file the move made
+ * private, the team's access and its pin. `unpinned` says it is back without that pin. One that changed since stays
+ * (docs/specs/project-artifacts.md#undo).
+ */
+export async function undoMove(
+  ctx: MutationCtx,
+  caller: Caller,
+  { kind, id, from, unpinned }: ArtifactBatchUndoItem,
+  movedTo: { folderId: Id<"artifactFolders"> | null; isPrivate: boolean },
+  reads: FolderDestinationReads
+): Promise<ArtifactMoved> {
+  const userId = caller.user._id;
+  const artifact = kind === "artifact" ? await ensure(getVisibleArtifactById(ctx, id, userId)).notNull(errors.ARTIFACT_NOT_FOUND) : null;
+  const { projectId } = artifact ?? (await ensure(getVisibleArtifactFolderById(ctx, id as Id<"artifactFolders">, userId)).notNull(errors.ARTIFACT_FOLDER_NOT_FOUND));
+  // One in another project counts as gone too, so the answer doesn't confirm it exists.
+  const folder = from.folderId ? await getVisibleArtifactFolderById(ctx, from.folderId, userId) : null;
+  if (from.folderId) ensure(folder?.projectId).eq(projectId, errors.ARTIFACT_OLD_FOLDER_GONE);
+  // The caller says where it was, so a private folder must not end up with a shared file.
+  if (from.visibility === "team") ensure(folder?.visibility === "private").isFalse(errors.ARTIFACT_FOLDER_PRIVATE);
+  if (!artifact) return moveFolderTo(ctx, caller, id as Id<"artifactFolders">, { parentId: from.folderId, expectedParentId: movedTo.folderId }, reads);
+
+  ensure(!artifact.taskId && (artifact.folderId ?? null) === movedTo.folderId).isTrue(errors.ARTIFACT_MOVED);
+  // What the move left. Anything else its owner chose since, and Undo must not override that.
+  ensure(artifact.visibility ?? "team").eq(movedTo.isPrivate ? "private" : from.visibility, errors.ARTIFACT_VISIBILITY_CHANGED);
+  const back = await moveArtifactTo(ctx, caller, artifact._id, { taskId: null, folderId: from.folderId, expectedTaskId: null, expectedFolderId: movedTo.folderId }, undefined);
+  if (!movedTo.isPrivate || from.visibility === "private") return back;
+  // Only its owner sees a private file, so this is the owner sharing it again.
+  await setArtifactVisibility(ctx, artifact._id, "team");
+  if (!unpinned) return back;
+  return { ...back, unpinned: !(await addArtifactPin(ctx, artifact, userId)) };
 }
 
 /** Only an empty folder. A member's hidden private artifact counts; a departed member's moves to the root instead. */

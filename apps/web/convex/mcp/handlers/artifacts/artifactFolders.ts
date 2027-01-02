@@ -1,6 +1,7 @@
 import { api } from "../../../_generated/api";
 import type { Id } from "../../../_generated/dataModel";
 import { errors } from "../../../artifacts/errors";
+import type { ArtifactFolder } from "../../../artifacts/lib/validators";
 import { ARTIFACT_BATCH_MAX } from "../../../lib/constants";
 import { should, throwInvalidParams } from "../../lib/should";
 import type { ToolHandler, ToolHandlerContext } from "../context";
@@ -14,12 +15,22 @@ export async function requireListedFolder({ ctx, apiKey }: Pick<ToolHandlerConte
   if (!path) throwInvalidParams(errors.ARTIFACT_FOLDER_NOT_FOUND);
 }
 
+/** Only what an agent acts on. */
+const toListedFolder = ({ _id, name, parentId, visibility, color }: ArtifactFolder) => ({ _id, name, parentId, visibility, color });
+
 export const handleListArtifactFolders: ToolHandler = async ({ ctx, apiKey, args, getProjectId }) => {
   const parentId = should.beOptionalId<"artifactFolders">(args, "parentId");
+  // Blank is no search.
+  const search = should.beOptionalString(args, "search")?.trim() || undefined;
+  if (search !== undefined && parentId !== undefined) throwInvalidParams("Pass parentId or search, not both: a search covers every folder");
   const projectId = await getProjectId();
+  if (search !== undefined) {
+    const found = await ctx.runQuery(api.artifacts.artifactFolders.search, { projectId, search, apiKey });
+    return found.map((folder) => ({ ...toListedFolder(folder), path: folder.path.map(({ name }) => name) }));
+  }
   if (parentId !== undefined) await requireListedFolder({ ctx, apiKey }, projectId, parentId);
   const folders = await ctx.runQuery(api.artifacts.artifactFolders.list, { projectId, ...(parentId !== undefined && { parentId }), apiKey });
-  return folders.map((folder) => ({ _id: folder._id, name: folder.name, parentId: folder.parentId, visibility: folder.visibility, color: folder.color }));
+  return folders.map(toListedFolder);
 };
 
 export const handleCreateArtifactFolder: ToolHandler = async ({ ctx, apiKey, args, getProjectId }) => {

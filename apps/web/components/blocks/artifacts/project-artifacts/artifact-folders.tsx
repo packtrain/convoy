@@ -27,11 +27,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { DAY } from "@/lib/artifacts/naming";
+import { DAY, folderLocation, folderPathLabel, MAX_FOLDER_NAME_LENGTH, ROOT_NAME } from "@/lib/artifacts/naming";
 import { copyArtifactLink } from "@/lib/artifacts/share-link";
 import { errors } from "@/convex/artifacts/errors";
 import { getErrorMessage, showConvexErrorToast } from "@/lib/errors";
-import { AppLink, appRoute, href, type RouteTarget } from "@/lib/navigation";
+import { AppLink, appRoute, href, shouldHandleInPlaceNavigation, type RouteTarget } from "@/lib/navigation";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { iconUnderCheckbox, ItemCheckbox, SELECTED_ITEM, selectLinkProps, SelectMenuItem, type ItemSelect } from "./artifact-selection";
@@ -43,9 +43,6 @@ type FolderPath = NonNullable<FunctionReturnType<typeof api.artifacts.artifactFo
 
 /** What makes an item draggable; empty for viewers. */
 export type DragProps = Pick<HTMLAttributes<HTMLElement>, "draggable" | "onDragStart">;
-
-// The server enforces it (convex/artifacts/lib/normalize.ts).
-const MAX_FOLDER_NAME_LENGTH = 120;
 
 // Only where the input can hover: a touch tablet at `md` width would tap invisible buttons.
 export const HOVER_ONLY = "[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100";
@@ -67,6 +64,17 @@ export async function copyId(id: string, label: "Artifact" | "Folder") {
 const PRIVATE_NOTE = "Private: only you and your agents";
 const lockIcon = <Lock className="size-3 shrink-0 text-muted-foreground" aria-label="Private" />;
 
+/** The folder a search result is in. */
+export function ItemLocation({ name, title = name, color, className }: { name: string | undefined; title?: string; color: string | undefined; className?: string }) {
+  if (name === undefined) return null;
+  return (
+    <span title={title} className={cn("flex min-w-0 items-center gap-1 text-xs text-muted-foreground", className)}>
+      <FolderIcon color={color} className="size-3" />
+      <span className="truncate">{name}</span>
+    </span>
+  );
+}
+
 /** The mark of a private folder or file. */
 export function PrivateLock({ visibility }: { visibility: ArtifactFolder["visibility"] | undefined }) {
   if (visibility !== "private") return null;
@@ -76,7 +84,7 @@ export function PrivateLock({ visibility }: { visibility: ArtifactFolder["visibi
 function privateDropText({ isPinned, several }: DropTarget["dragged"]): string {
   if (!several) return isPinned ? "Becomes private and leaves the team's sidebar" : "Only you and your agents will see it";
   // Private already, or not going in.
-  if (several.files === 0) return "No file changes who sees it";
+  if (several.files === 0) return "No file becomes private";
   const files = several.files === 1 ? "1 file becomes private" : `${several.files} files become private`;
   return several.pinned === 0 ? files : `${files}, ${several.pinned} ${several.pinned === 1 ? "leaves" : "leave"} the team's sidebar`;
 }
@@ -91,7 +99,32 @@ function PrivateDropNote({ visibility, drop, className }: { visibility: Artifact
   );
 }
 
-/** `Artifacts > … > grandparent > parent > folder`; phones leave the grandparent out. Undefined while the path loads. Each link takes drops. */
+/** The folders the breadcrumb leaves out, behind its "…": from the outermost in, each a link. */
+function HiddenFoldersMenu({ folders, link }: { folders: FolderPath; link: (folderId: string) => RouteTarget }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`Show ${folders.length} more ${folders.length === 1 ? "folder" : "folders"}`}
+        // As tall as the links' drop targets, so it is as easy to hit.
+        className="-mx-1 -my-2 rounded-md px-2 py-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-open:text-foreground"
+      >
+        …
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-auto max-w-72 min-w-40">
+        {folders.map((folder) => (
+          <DropdownMenuItem key={folder._id} asChild>
+            <AppLink href={link(folder._id)} title={folder.name}>
+              <FolderIcon color={folder.color} />
+              <span className="min-w-0 truncate">{folder.name}</span>
+            </AppLink>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** `Artifacts > … > grandparent > parent > folder`; phones leave the grandparent out. "…" opens a menu of the rest. Undefined while the path loads. Each link takes drops. */
 export function FolderBreadcrumb({
   path,
   organizationSlug,
@@ -113,7 +146,7 @@ export function FolderBreadcrumb({
     };
   };
   const root: PageBreadcrumbParent = {
-    label: "Artifacts",
+    label: ROOT_NAME,
     href: appRoute.projectArtifacts(organizationSlug, projectAlias),
     ...droppable(null),
   };
@@ -128,9 +161,9 @@ export function FolderBreadcrumb({
     className: cn("max-w-48 shrink", className),
     ...droppable(folder),
   });
-  // Dots for a single folder would save no room. They open nothing: every link says where it leads.
+  // Dots for a single folder would save no room.
   const dots = (hidden: FolderPath, className: string): PageBreadcrumbParent[] =>
-    hidden.length > 0 ? [{ label: "…", title: hidden.map((folder) => folder.name).join(" / "), className }] : [];
+    hidden.length > 0 ? [{ label: <HiddenFoldersMenu folders={hidden} link={link} />, className }] : [];
   const wideFrom = above.length > 3 ? above.length - 2 : 0;
   const parents: PageBreadcrumbParent[] = [
     root,
@@ -155,13 +188,14 @@ export function FolderBreadcrumb({
 }
 
 /** Who made a folder and when. Mounted only while its tooltip is open, so the page itself reads no members. */
-function FolderOrigin({ folder, distinction }: { folder: ArtifactFolder; distinction: string | undefined }) {
+function FolderOrigin({ folder, distinction, path }: { folder: ArtifactFolder; distinction: string | undefined; path: FolderPath | undefined }) {
   const members = useQuery(api.projects.members.listAssignable, { projectId: folder.projectId });
   // Missing while it loads, and for someone who has left.
   const creator = members?.find((member) => member._id === folder.createdBy)?.name;
   return (
     <>
       <span className="block font-medium wrap-anywhere">{folder.name}</span>
+      {path && <span className="block opacity-80 wrap-anywhere">In {folderPathLabel(path)}</span>}
       {/* One line whatever the name, so nothing moves when it arrives. */}
       <span className="flex whitespace-pre opacity-80">
         {creator ? (
@@ -184,11 +218,13 @@ function FolderOrigin({ folder, distinction }: { folder: ArtifactFolder; distinc
 export function FolderItem({
   folder,
   distinction,
+  path,
   layout,
   link,
   drop,
   dragProps,
   select,
+  onOpen,
   onEdit,
   onMove,
   onDelete,
@@ -196,17 +232,26 @@ export function FolderItem({
   folder: ArtifactFolder;
   /** When it was made, for a folder that shares its name with one beside it. In the tooltip, the menu and the accessible names only. */
   distinction: string | undefined;
+  /** The folders above it, for a search result: those come from everywhere. */
+  path: FolderPath | undefined;
   layout: "grid" | "list";
   link: RouteTarget;
   drop: DropTarget;
   dragProps: DragProps;
   select: ItemSelect | null;
+  /** Besides following the link, on a plain click. */
+  onOpen?: () => void;
   onEdit: (() => void) | null;
   onMove: (() => void) | null;
   onDelete: (() => void) | null;
 }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const isGrid = layout === "grid";
+  const location = path && folderLocation(path);
+  const details = [location !== undefined && `in ${location}`, distinction && `created ${distinction}`].filter(Boolean);
+  // For the controls beside the link: which of several with its name they belong to.
+  const label = [folder.name, ...details].join(", ");
+  const selectProps = selectLinkProps(select);
   return (
     <div
       {...drop.dropProps}
@@ -224,9 +269,13 @@ export function FolderItem({
         <TooltipTrigger asChild>
           <AppLink
             href={link}
-            aria-label={`${folder.name}, ${folder.visibility === "private" ? "private folder" : "folder"}${distinction ? `, created ${distinction}` : ""}`}
+            aria-label={[folder.name, folder.visibility === "private" ? "private folder" : "folder", ...details].join(", ")}
             {...dragProps}
-            {...selectLinkProps(select)}
+            {...selectProps}
+            onClick={(event) => {
+              selectProps.onClick?.(event);
+              if (shouldHandleInPlaceNavigation(event)) onOpen?.();
+            }}
             className={cn(
               "flex items-center py-3",
               MENU_ROOM[layout][isMenuOpen ? "open" : "closed"],
@@ -237,19 +286,23 @@ export function FolderItem({
             )}
           >
             <FolderIcon color={folder.color} className={iconUnderCheckbox(select) || undefined} />
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="min-w-0 truncate text-sm font-medium">{folder.name}</span>
-              {/* No tooltip of its own: it and the folder's would close each other. */}
-              {folder.visibility === "private" && lockIcon}
+            {/* A row puts the location under the name on phones, as a file's does. */}
+            <span className={cn("flex min-w-0 flex-1 gap-x-2", isGrid ? "items-center" : "flex-col sm:flex-row sm:items-center")}>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="min-w-0 truncate text-sm font-medium">{folder.name}</span>
+                {/* No tooltip of its own: it and the folder's would close each other. */}
+                {folder.visibility === "private" && lockIcon}
+              </span>
+              <ItemLocation name={location} title="" color={path?.at(-1)?.color} className={isGrid ? "max-w-[45%] shrink-0" : "sm:max-w-48 sm:shrink-0"} />
             </span>
           </AppLink>
         </TooltipTrigger>
         {/* One width, so a name that arrives moves nothing. */}
         <TooltipContent side="bottom" align="start" className="w-72 data-closed:hidden">
-          <FolderOrigin folder={folder} distinction={distinction} />
+          <FolderOrigin folder={folder} distinction={distinction} path={path} />
         </TooltipContent>
       </Tooltip>
-      <ItemCheckbox select={select} label={`${folder.name}${distinction ? `, created ${distinction}` : ""}`} className={cn("top-1/2 -translate-y-1/2", isGrid ? "left-[15px]" : "left-4")} />
+      <ItemCheckbox select={select} label={label} className={cn("top-1/2 -translate-y-1/2", isGrid ? "left-[15px]" : "left-4")} />
       {/* A card's wraps near its width, so the last column's stays on the page. */}
       <PrivateDropNote visibility={folder.visibility} drop={drop} className={cn("top-[calc(100%-0.75rem)] left-3", isGrid && "max-w-[calc(100%+1rem)]")} />
       <DropdownMenu open={isMenuOpen} onOpenChange={setIsMenuOpen}>
@@ -257,7 +310,7 @@ export function FolderItem({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={`Actions for ${folder.name}${distinction ? `, created ${distinction}` : ""}`}
+            aria-label={`Actions for ${label}`}
             className={cn("absolute top-1/2 -translate-y-1/2 text-muted-foreground", isGrid ? "right-2" : "right-3", !isMenuOpen && HOVER_ONLY)}
           >
             <MoreHorizontal />

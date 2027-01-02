@@ -62,7 +62,7 @@ import { exactReplaceResultValidator, type ExactReplaceResult } from "../lib/con
 import { errors as taskErrors } from "../tasks/errors";
 import { getReadableArtifact, requireArtifactAccess, requireWritableArtifact } from "./lib/permissions";
 import { getArtifactFoldersByIds, getVisibleArtifactFolderById, normalizeArtifactFolderId } from "./lib/artifactFoldersRepo";
-import { deleteArtifactPin, getArtifactPin, insertArtifactPin, listArtifactPinsByProject } from "./lib/artifactPinsRepo";
+import { addArtifactPin, deleteArtifactPin, listArtifactPinsByProject, MAX_PINNED_ARTIFACTS } from "./lib/artifactPinsRepo";
 import { moveArtifactTo, removeArtifact } from "./lib/lifecycle";
 import { errors } from "./errors";
 import { join } from "../lib/shared/join";
@@ -609,8 +609,6 @@ export const deleteTaskArtifact = mutation({
   },
 });
 
-const MAX_PINNED_ARTIFACTS = 20;
-
 /** Pins a project's Team artifact to its sidebar for everyone; idempotent (docs/specs/project-artifacts.md#pins). */
 export const pinArtifact = mutation({
   args: { artifactId: v.id("artifacts"), apiKey: v.optional(v.string()) },
@@ -619,10 +617,7 @@ export const pinArtifact = mutation({
     const { user, artifact } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
     ensure(artifact.taskId === undefined).isTrue(errors.ARTIFACT_PIN_PROJECT_ONLY);
     ensure(artifact.visibility === "private").isFalse(errors.ARTIFACT_PIN_PRIVATE);
-    if (await getArtifactPin(ctx, artifact._id)) return null;
-    const pins = await listArtifactPinsByProject(ctx, artifact.projectId, MAX_PINNED_ARTIFACTS);
-    ensure(pins.length < MAX_PINNED_ARTIFACTS).isTrue(errors.artifactPinLimit(MAX_PINNED_ARTIFACTS));
-    await insertArtifactPin(ctx, artifact, user._id);
+    ensure(await addArtifactPin(ctx, artifact, user._id)).isTrue(errors.artifactPinLimit(MAX_PINNED_ARTIFACTS));
     return null;
   },
 });

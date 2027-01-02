@@ -1,6 +1,20 @@
 import { errors } from "@/convex/artifacts/errors";
 
-type Namesake = { _id: string; name: string; createdAt: number };
+/** The server enforces it (convex/artifacts/lib/normalize.ts). */
+export const MAX_FOLDER_NAME_LENGTH = 120;
+
+/** What a name search sends: nothing for punctuation alone, as the server reads letter and digit runs only (normalizeArtifactSearch). */
+export const toNameSearch = (query: string): string => (/[\p{L}\p{N}]/u.test(query) ? query.trim() : "");
+
+/** `path`, for a folder a search found: the ones above it, from the root down. */
+type Namesake = { _id: string; name: string; createdAt: number; path?: readonly { name: string }[] };
+
+/** What the root is called where folders are named. */
+export const ROOT_NAME = "Artifacts";
+
+/** Where a found folder is, as shown next to its name, and in full. */
+export const folderLocation = (path: readonly { name: string }[]): string => path.at(-1)?.name ?? ROOT_NAME;
+export const folderPathLabel = (path: readonly { name: string }[]): string => [ROOT_NAME, ...path.map(({ name }) => name)].join(" / ");
 
 /** How the folder labels here write a day. */
 export const DAY = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
@@ -13,10 +27,10 @@ const LABELS = [
   ({ _id, createdAt }: Namesake) => `${DAY.format(createdAt)} · ${_id}`,
 ];
 
-/** What tells folders of one name apart where they show together: the day each was made, and more when the days match. */
+/** What tells folders of one name apart where they show together: the day each was made, and more when the days match. In search results the same name in another folder is apart already. */
 export function folderDistinctions(folders: readonly Namesake[]): Map<string, string> {
   const distinctions = new Map<string, string>();
-  for (const namesakes of Map.groupBy(folders, (folder) => folder.name.toLowerCase()).values()) {
+  for (const namesakes of Map.groupBy(folders, ({ name, path }) => `${path ? folderLocation(path) : ""}/${name}`.toLowerCase()).values()) {
     if (namesakes.length === 1) continue;
     for (const label of LABELS) {
       const labels = namesakes.map(label);
@@ -44,6 +58,8 @@ const REASONS: Partial<Record<string, string>> = {
   [errors.ARTIFACT_FOLDER_NOT_FOUND]: "no longer there",
   [errors.ARTIFACT_MOVED]: "moved in the meantime",
   [errors.ARTIFACT_FOLDER_MOVED]: "moved in the meantime",
+  [errors.ARTIFACT_VISIBILITY_CHANGED]: "shared or made private in the meantime",
+  [errors.ARTIFACT_OLD_FOLDER_GONE]: "the folder it was in is gone",
   [errors.ARTIFACT_FOLDER_OWNER_ONLY]: "only the owner can move a file into a private folder",
   [errors.ARTIFACT_FOLDER_VISIBILITY]: "team and private folders don't go into each other",
   [errors.ARTIFACT_FOLDER_INTO_ITSELF]: "a folder can't go into itself",

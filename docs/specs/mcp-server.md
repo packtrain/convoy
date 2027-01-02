@@ -483,7 +483,7 @@ names and arguments keep "project".
 | `replace_in_artifact` | Replace an exact string in artifact content | No |
 | `move_artifact` | Move one or several artifacts to another task in the same project, to the project with `taskId: null`, or to a folder with `folderId` | Sometimes** |
 | `delete_artifact` | Delete one or several artifacts | No |
-| `list_artifact_folders` | List the project's artifact folders in `parentId`, or at the root | Yes* |
+| `list_artifact_folders` | List the project's artifact folders in `parentId`, or at the root, or find them by name with `search` | Yes* |
 | `create_artifact_folder` | Create a folder for project artifacts, in `parentId` or at the root, where `visibility` can make it private | Yes* |
 | `update_artifact_folder` | Rename an artifact folder or change its color | No |
 | `move_artifact_folder` | Move one or several artifact folders into another one, or to the root | No |
@@ -1506,7 +1506,7 @@ folder tools with `folderIds`. Rules:
 
 | Tool | Params | Returns |
 |------|--------|---------|
-| `list_artifact_folders` | `parentId?`, `projectId?` | The folders directly in `parentId` (absent: the root), by name, each with `_id`, `name`, `parentId`, `visibility`, `color`. Other members' private folders are left out |
+| `list_artifact_folders` | `parentId?`, `search?`, `projectId?` | The folders directly in `parentId` (absent: the root), by name, each with `_id`, `name`, `parentId`, `visibility`, `color`. With `search`, the ones in the whole project whose name matches, each also with `path`, the names of the folders above it; both arguments together are invalid. Other members' private folders are left out |
 | `create_artifact_folder` | `name`, `parentId?`, `visibility?`, `color?`, `projectId?` | `{ folderId }`; an error for a `visibility` other than the parent's |
 | `update_artifact_folder` | `folderId`, `name?`, `color?` (null clears it) | `null`; invalid without `name` or `color` |
 | `move_artifact_folder` | `folderId` or `folderIds`, `parentId` (null: the root) | `null`, or `{ moved, failed }` for `folderIds`; an error for the folder itself or one inside it, and between a Team and a private folder. A missing `parentId` is invalid, not the root |

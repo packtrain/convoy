@@ -12,7 +12,8 @@ import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 export interface PageBreadcrumbParent {
-  label: string;
+  /** Anything but text brings its own markup, e.g. a menu of the parents left out. */
+  label: ReactNode;
   /** Without one the parent is plain text. */
   href?: RouteTarget | string;
   title?: string;
@@ -51,6 +52,8 @@ export function PageBreadcrumb({
                     {parent.label}
                   </AppLink>
                 </BreadcrumbLink>
+              ) : typeof parent.label !== "string" ? (
+                parent.label
               ) : (
                 <span title={parent.title} className="truncate">{parent.label}</span>
               )}

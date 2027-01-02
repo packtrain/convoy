@@ -1068,7 +1068,8 @@ export default defineSchema({
   })
     .index("by_project_parent_visibility_nameSortKey", ["projectId", "parentId", "visibility", "nameSortKey"])
     // A member's own private folders.
-    .index("by_project_parent_createdBy_visibility_nameSortKey", ["projectId", "parentId", "createdBy", "visibility", "nameSortKey"]),
+    .index("by_project_parent_createdBy_visibility_nameSortKey", ["projectId", "parentId", "createdBy", "visibility", "nameSortKey"])
+    .searchIndex("search_name", { searchField: "name", filterFields: ["projectId", "visibility", "createdBy"] }),
 
   // A team-wide sidebar pin of a project Team artifact (docs/specs/project-artifacts.md#pins).
   // Its own table, with the name copied, so edits to a pinned artifact don't rerun the sidebar.

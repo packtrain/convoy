@@ -4,6 +4,7 @@ import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { createTestContext } from "../../convex-testing";
 import { errors } from "./errors";
+import type { ArtifactBatchMoveResult } from "./lib/validators";
 
 // docs/specs/project-artifacts.md#folders. artifacts.test.ts covers the files themselves; folders are their own module.
 const { artifactFolders, artifacts } = api.artifacts;
@@ -42,6 +43,12 @@ describe("artifact folders", () => {
     expect(root[1]).not.toHaveProperty("nameSortKey");
     expect((await asUser.query(artifactFolders.list, { projectId, parentId: design })).map((item) => item._id)).toEqual([nested]);
     expect(await asUser.query(artifactFolders.list, { projectId, parentId: design2 })).toEqual([]);
+
+    // A search finds them at any depth, each with what is above it.
+    expect((await asViewer.query(artifactFolders.search, { projectId, search: " des-" })).map((item) => [item._id, item.path]).sort()).toEqual(
+      [[design, []], [design2, []], [nested, [{ _id: design, name: "Design", visibility: "team" }]]].sort()
+    );
+    expect(await asViewer.query(artifactFolders.search, { projectId, search: " - " })).toEqual([]);
 
     expect(await asViewer.query(artifactFolders.getPath, { projectId, folderId: nested })).toEqual([
       { _id: design, name: "Design", visibility: "team" },
@@ -146,11 +153,13 @@ describe("artifact folders", () => {
     }
     for (const as of [asOutsider, t]) {
       expect(await as.query(artifactFolders.list, { projectId })).toEqual([]);
+      expect(await as.query(artifactFolders.search, { projectId, search: "design" })).toEqual([]);
       expect(await as.query(artifactFolders.getPath, { projectId, folderId })).toBeNull();
     }
 
     // Another project's page doesn't open this folder, and nothing is created across projects.
     expect(await asUser.query(artifactFolders.getPath, { projectId: other._id, folderId })).toBeNull();
+    expect(await asUser.query(artifactFolders.search, { projectId: other._id, search: "design" })).toEqual([]);
     await expect(asUser.mutation(artifactFolders.create, { projectId: other._id, parentId: folderId, name: "Cross" })).rejects.toThrow(errors.ARTIFACT_FOLDER_NOT_FOUND);
     await expect(asUser.mutation(artifacts.createTaskArtifact, { projectId: other._id, folderId, name: "Cross" })).rejects.toThrow(errors.ARTIFACT_FOLDER_NOT_FOUND);
 
@@ -380,6 +389,9 @@ describe("private artifact folders", () => {
         { _id: mine, name: "Mine", visibility: "private" },
         { _id: nested, name: "Nested", visibility: "private" },
       ]);
+      expect(await as.query(artifactFolders.search, { projectId, search: "nested", apiKey })).toMatchObject([
+        { _id: nested, visibility: "private", path: [{ _id: mine, name: "Mine", visibility: "private" }] },
+      ]);
       const listed = await as.query(artifacts.listProjectArtifacts, { projectId, folderId: nested, paginationOpts: firstPage, apiKey });
       expect(listed.page).toMatchObject([{ _id: secret, visibility: "private" }]);
       expect((await as.query(artifacts.listProjectArtifacts, { projectId, search: "secret", paginationOpts: firstPage, apiKey })).page).toHaveLength(1);
@@ -389,6 +401,7 @@ describe("private artifact folders", () => {
     for (const [as, apiKey] of [[asUser, undefined], [asViewer, undefined], [t, adminKey]] as const) {
       expect((await as.query(artifactFolders.list, { projectId, apiKey })).map((item) => item.name)).toEqual(["Archive", "Notes"]);
       expect(await as.query(artifactFolders.list, { projectId, parentId: mine, apiKey })).toEqual([]);
+      for (const search of ["mine", "nested"]) expect(await as.query(artifactFolders.search, { projectId, search, apiKey })).toEqual([]);
       for (const folderId of [mine, nested]) {
         expect(await as.query(artifactFolders.getPath, { projectId, folderId, apiKey })).toBeNull();
         expect((await as.query(artifacts.listProjectArtifacts, { projectId, folderId, paginationOpts: firstPage, apiKey })).page).toEqual([]);
@@ -527,6 +540,9 @@ describe("several artifacts and folders at once", () => {
   const artifact = (id: Id<"artifacts">, expectedFolderId?: Id<"artifactFolders"> | null) => ({ kind: "artifact" as const, id, expectedFolderId });
   const folderItem = (id: Id<"artifactFolders">, expectedFolderId?: Id<"artifactFolders"> | null) => ({ kind: "folder" as const, id, expectedFolderId });
 
+  /** A moved item as the app's Undo sends it. */
+  const toUndo = ({ from: { folderId, visibility }, ...item }: ArtifactBatchMoveResult["moved"][number]) => ({ ...item, from: { folderId, visibility } });
+
   async function setupBatch(options?: Parameters<typeof createTestContext>[0]) {
     const base = await setup(options);
     const { asUser, asMember, projectId, t } = base;
@@ -538,7 +554,7 @@ describe("several artifacts and folders at once", () => {
   }
 
   test("a mixed move reports each old place and lost pin, and leaves only what its own check refuses", async () => {
-    const { asUser, asMember, projectId, folder, create, read, readFolder } = await setupBatch();
+    const { asUser, asMember, projectId, folder, create, read, readFolder, t } = await setupBatch();
     const design = await folder("Design");
     const mine = await asMember.mutation(artifactFolders.create, { projectId, name: "Mine", visibility: "private" });
     const notes = await asMember.mutation(artifactFolders.create, { projectId, name: "Notes", visibility: "private" });
@@ -579,6 +595,74 @@ describe("several artifacts and folders at once", () => {
     const before = await readFolder(notes);
     expect(await asMember.mutation(batch.move, { items: [artifact(pinned), folderItem(notes)], taskId: null, folderId: mine })).toMatchObject({ moved: [{ id: pinned }, { id: notes }], failed: [] });
     expect(await readFolder(notes)).toEqual(before);
+
+    // Undo takes what the move answered. The private folder had taken two files and a pin from the team.
+    const { moved: went } = result;
+    expect(await asMember.mutation(batch.undoMove, { items: went.map(toUndo), folderId: mine })).toEqual({
+      moved: went.map(({ kind, id }) => ({ kind, id, from: { taskId: null, folderId: mine, visibility: "private" }, unpinned: false })),
+      failed: [],
+    });
+    expect(await read(pinned)).toMatchObject({ visibility: "team" });
+    expect(await read(pinned)).not.toHaveProperty("folderId");
+    expect(await read(nested)).toMatchObject({ folderId: design, visibility: "team" });
+    expect(await readFolder(notes)).toMatchObject({ visibility: "private" });
+    expect(await readFolder(notes)).not.toHaveProperty("parentId");
+    expect((await t.run((run) => run.db.query("artifactPins").collect())).map((pin) => pin.artifactId)).toEqual([pinned]);
+    // A second Undo of the same move finds nothing where it left it.
+    expect(await asMember.mutation(batch.undoMove, { items: went.map(toUndo), folderId: mine })).toMatchObject({
+      moved: [],
+      failed: [{ error: errors.ARTIFACT_MOVED }, { error: errors.ARTIFACT_MOVED }, { error: errors.ARTIFACT_FOLDER_MOVED }],
+    });
+  });
+
+  // The undo above puts everything back; here each item meets a change made since the move.
+  test("an undo says what it can't put back, keeps what was private private, and shares nothing in a private folder", async () => {
+    const { asUser, asMember, asViewer, projectId, folder, create, read, readFolder, t } = await setupBatch();
+    const design = await folder("Design");
+    const old = await folder("Old");
+    const outer = await folder("Outer");
+    const inner = await folder("Inner", outer);
+    const mine = await asMember.mutation(artifactFolders.create, { projectId, name: "Mine", visibility: "private" });
+    const orphan = await create("Orphan", { folderId: old });
+    const elsewhere = await create("Elsewhere");
+    const secret = await asMember.mutation(artifacts.createTaskArtifact, { projectId, name: "Secret", visibility: "private" });
+    // From search results a folder and one inside it can go together, and come back in the same order.
+    const { moved } = await asMember.mutation(batch.move, { items: [folderItem(outer), folderItem(inner), artifact(orphan), artifact(elsewhere), artifact(secret)], taskId: null, folderId: design });
+    await asUser.mutation(artifactFolders.remove, { folderId: old });
+    await asUser.mutation(artifacts.moveTaskArtifact, { artifactId: elsewhere, taskId: null, folderId: outer });
+    expect(await asViewer.mutation(batch.undoMove, { items: [toUndo(moved[0])], folderId: design })).toMatchObject({ moved: [], failed: [{ error: "Permission denied: task:update" }] });
+    expect(await asMember.mutation(batch.undoMove, { items: moved.map(toUndo), folderId: design })).toMatchObject({
+      moved: [{ id: outer }, { id: inner }, { id: secret }],
+      failed: [{ id: orphan, error: errors.ARTIFACT_OLD_FOLDER_GONE }, { id: elsewhere, error: errors.ARTIFACT_MOVED }],
+    });
+    expect(await readFolder(inner)).toMatchObject({ parentId: outer });
+    expect(await read(orphan)).toMatchObject({ folderId: design, visibility: "team" });
+    expect(await read(secret)).toMatchObject({ visibility: "private" });
+
+    // The sidebar filled up meanwhile: the file is back and shared, without its pin.
+    const pinned = await create("Pinned");
+    await asMember.mutation(artifacts.pinArtifact, { artifactId: pinned });
+    const into = await asMember.mutation(batch.move, { items: [artifact(pinned)], taskId: null, folderId: mine });
+    await t.run(async (run) => {
+      for (let index = 0; index < 20; index++) await run.db.insert("artifactPins", { projectId, artifactId: orphan, name: "Full", contentType: "markdown", pinnedAt: index, pinnedBy: (await run.db.get("artifacts", orphan))!.createdBy });
+    });
+    expect(await asMember.mutation(batch.undoMove, { items: into.moved.map(toUndo), folderId: mine })).toMatchObject({ moved: [{ id: pinned, unpinned: true }], failed: [] });
+    expect(await read(pinned)).toMatchObject({ visibility: "team" });
+
+    // Made private, or shared and pinned, since the move: that was a choice of its own, so the file stays as it is.
+    const closed = await create("Closed", { folderId: outer });
+    const opened = await asMember.mutation(artifacts.createTaskArtifact, { folderId: mine, name: "Opened" });
+    const out = await asMember.mutation(batch.move, { items: [artifact(closed), artifact(opened)], taskId: null, folderId: null });
+    await asMember.mutation(artifacts.updateTaskArtifact, { artifactId: closed, visibility: "private" });
+    await asMember.mutation(artifacts.updateTaskArtifact, { artifactId: opened, visibility: "team" });
+    const error = errors.ARTIFACT_VISIBILITY_CHANGED;
+    expect(await asMember.mutation(batch.undoMove, { items: out.moved.map(toUndo), folderId: null })).toMatchObject({ moved: [], failed: [{ id: closed, error }, { id: opened, error }] });
+    expect([(await read(closed))?.visibility, (await read(opened))?.visibility]).toEqual(["private", "team"]);
+
+    // The old place comes from the caller, who can't use it to share a file inside a private folder.
+    const forged = { kind: "artifact" as const, id: secret, from: { folderId: mine, visibility: "team" as const }, unpinned: false };
+    expect(await asMember.mutation(batch.undoMove, { items: [forged], folderId: null })).toMatchObject({ moved: [], failed: [{ error: errors.ARTIFACT_FOLDER_PRIVATE }] });
+    expect(await read(secret)).toMatchObject({ visibility: "private" });
   });
 
   test("files sharing a task keep its counter right, out, onto another task and deleted; a folder never goes on a task", async () => {
@@ -664,6 +748,9 @@ describe("several artifacts and folders at once", () => {
       expect(await caller.mutation(batch.remove, { items: items(file), ...auth })).toEqual({ removed: [{ kind: "artifact", id: file }], failed });
       expect(await read(file)).toBeNull();
     }
+    // An old folder there reads as gone, so the answer doesn't confirm it exists.
+    const back = { kind: "folder" as const, id: target, from: { folderId: hiddenFolder, visibility: "team" as const }, unpinned: false };
+    expect(await asMember.mutation(batch.undoMove, { items: [back], folderId: null })).toMatchObject({ moved: [], failed: [{ error: errors.ARTIFACT_OLD_FOLDER_GONE }] });
     expect(await read(hidden)).not.toBeNull();
     expect(await readFolder(hiddenFolder)).not.toBeNull();
   });
@@ -693,11 +780,17 @@ describe("several artifacts and folders at once", () => {
   });
 
   test("several folders moved deep down read the way there once", async () => {
-    const { asUser, folder } = await setupBatch({ transactionLimits: { databaseQueries: 200 } });
+    const { asUser, projectId, folder } = await setupBatch({ transactionLimits: { databaseQueries: 200 } });
     let deep = await folder("Level");
     for (let level = 1; level < 20; level++) deep = await folder("Level", deep);
     const items = [];
     for (let index = 0; index < 12; index++) items.push(folderItem(await folder(`Folder ${index}`)));
     expect(await asUser.mutation(batch.move, { items, taskId: null, folderId: deep })).toMatchObject({ failed: [] });
+    // So do the results of a search in there.
+    const found = await asUser.query(artifactFolders.search, { projectId, search: "folder" });
+    expect(found.map((item) => item.path.length)).toEqual(Array(12).fill(20));
+    // And an undo that puts them back in there.
+    const { moved } = await asUser.mutation(batch.move, { items, taskId: null, folderId: null });
+    expect(await asUser.mutation(batch.undoMove, { items: moved.map(toUndo), folderId: null })).toMatchObject({ failed: [] });
   });
 });

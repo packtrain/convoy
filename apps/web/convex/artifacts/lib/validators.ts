@@ -138,11 +138,19 @@ export function toArtifactFolder({ nameSortKey: _sortKey, ...folder }: Doc<"arti
 }
 
 /** A folder as breadcrumbs show it. */
-export const artifactFolderRefValidator = v.object({ _id: v.id("artifactFolders"), name: v.string(), visibility: artifactVisibilityValidator });
+export const artifactFolderRefValidator = v.object({
+  _id: v.id("artifactFolders"),
+  name: v.string(),
+  visibility: artifactVisibilityValidator,
+  color: v.optional(v.string()),
+});
 
-export function toArtifactFolderRef({ _id, name, visibility }: Doc<"artifactFolders">): Infer<typeof artifactFolderRefValidator> {
-  return { _id, name, visibility };
+export function toArtifactFolderRef({ _id, name, visibility, color }: Doc<"artifactFolders">): Infer<typeof artifactFolderRefValidator> {
+  return { _id, name, visibility, color };
 }
+
+/** A folder a search found, with the ones above it from the root down. */
+export const foundArtifactFolderValidator = artifactFolderValidator.extend({ path: v.array(artifactFolderRefValidator) });
 
 /** A project's pinned artifacts, for the sidebar (docs/specs/project-artifacts.md#pins). */
 export const pinnedArtifactsEntryValidator = v.object({
@@ -181,6 +189,11 @@ export type ArtifactBatchMoveItem = Infer<typeof artifactBatchMoveItemValidator>
 
 /** An item a batch left as it was, with the message its single call would have thrown. */
 const artifactBatchFailedValidator = v.array(v.union(v.object({ ...artifactKind, error: v.string() }), v.object({ ...folderKind, error: v.string() })));
+
+/** One item to put back, from what a move answered: where it was, who saw it, and whether the move took its pin. */
+const undoFields = { from: v.object({ folderId: artifactMovedFields.from.fields.folderId, visibility: artifactVisibilityValidator }), unpinned: v.boolean() };
+export const artifactBatchUndoItemValidator = v.union(v.object({ ...artifactKind, ...undoFields }), v.object({ ...folderKind, ...undoFields }));
+export type ArtifactBatchUndoItem = Infer<typeof artifactBatchUndoItemValidator>;
 
 export const artifactBatchMoveResultValidator = v.object({
   moved: v.array(v.union(v.object({ ...artifactKind, ...artifactMovedFields }), v.object({ ...folderKind, ...artifactMovedFields }))),

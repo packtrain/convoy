@@ -82,6 +82,14 @@ describe("artifacts folders", () => {
     await run("list");
     expect(vi.mocked(console.log).mock.calls.flat().filter((line) => String(line).includes("folder_"))).toEqual(["  - Re ports (folder_1)", "  - Mine (folder_2) private #3b82f6"]);
 
+    query.mockResolvedValueOnce([{ _id: "folder_3", name: "Weekly", visibility: "team", path: [{ name: "Reports" }, { name: "Q\n3" }] }, { _id: "folder_1", name: "Week", visibility: "private", path: [] }]);
+    await run("list", "--search", " we\nek ");
+    expect(query).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.search, { projectId: "proj_1", search: "we\nek" });
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Folders matching "we ek"'));
+    expect(vi.mocked(console.log).mock.calls.flat().slice(-2)).toEqual(["  - Weekly (folder_3) in Reports / Q 3", "  - Week (folder_1) private at the root"]);
+    await expect(run("list", "--parent", "folder_1", "--search", "week")).rejects.toThrow("Pass either --parent or --search, not both");
+    for (const option of ["parent", "search"]) artifactFoldersCommand.commands.find((command) => command.name() === "list")?.setOptionValue(option, undefined);
+
     query.mockReset().mockResolvedValueOnce(null);
     await expect(run("list", "--parent", "folder_gone")).rejects.toThrow("Folder not found");
     expect(query).toHaveBeenCalledTimes(1);

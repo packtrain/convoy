@@ -28,6 +28,8 @@ export const errors = {
   ARTIFACT_NAME_REQUIRED: "Artifact name is required",
   ARTIFACT_FOLDER_NOT_FOUND: "Folder not found",
   ARTIFACT_FOLDER_MOVED: "This folder moved in the meantime. Check where it is now and try again.",
+  ARTIFACT_VISIBILITY_CHANGED: "Someone shared it or made it private in the meantime, so it stays where it is",
+  ARTIFACT_OLD_FOLDER_GONE: "The folder it was in is gone, so it stays where it is",
   ARTIFACT_FOLDER_INTO_ITSELF: "A folder can't move into itself or a folder inside it",
   ARTIFACT_FOLDER_PROJECT_ONLY: "Only workspace artifacts go in folders; leave out the task",
   ARTIFACT_FOLDER_PRIVATE: "Artifacts in a private folder are private. To share one, move it out of the folder first",
