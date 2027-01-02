@@ -597,7 +597,7 @@ export function getToolDefinitions(
     {
       name: "create_task_label",
       description:
-        "Create a project label. Requires project admin permissions. Max 20 labels per project.",
+        "Create a project label. Requires project admin permissions. Max 100 labels per project.",
       inputSchema: {
         type: "object",
         properties: {

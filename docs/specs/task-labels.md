@@ -8,7 +8,7 @@ grouping rules).
 ## Entity rules
 
 - Labels live in the `projectLabels` table, scoped to one project.
-- Max **20 labels per project** (`MAX_LABELS_PER_PROJECT`); creating beyond
+- Max **100 labels per project** (`MAX_LABELS_PER_PROJECT`); creating beyond
   the cap fails with a user-facing error and the settings UI disables create.
 - A task references **at most one label** via `tasks.labelId`.
 - Name: 1–50 chars after trimming/whitespace-collapsing; unique per project,
@@ -66,7 +66,7 @@ Resolutions:
 
 - **Workspace settings → Labels** (`labels-section.tsx`): rank-ordered list with
   color swatch + name per row; create opens the shared label dialog with name
-  input + extended color picker (create is disabled with a "20 of 20 labels
+  input + extended color picker (create is disabled with a "100 of 100 labels
   used" hint at the cap); edit opens the same dialog for rename + recolor;
   reorder via drag-and-drop — each row has a grip handle on the left and drops
   compute the LexoRank client-side (label order = board column order); delete
