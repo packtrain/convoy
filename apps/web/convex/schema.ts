@@ -1060,6 +1060,7 @@ export default defineSchema({
     visibility: v.union(v.literal("private"), v.literal("team")),
     name: v.string(),
     nameSortKey: v.string(),
+    color: v.optional(v.string()), // from EXTENDED_COLOR_PALETTE
     createdBy: v.id("users"),
     updatedBy: v.id("users"),
     createdAt: v.number(),

@@ -3,9 +3,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ArrowLeft, ChevronRight, Folder, Lock } from "lucide-react";
+import { ArrowLeft, ChevronRight, Lock } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { FolderIcon } from "@/components/blocks/artifacts/folder-icon";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -130,9 +131,9 @@ export function MoveToFolderDialog({
                         disabled={isMoving || folder._id === item.id}
                         data-folder-id={folder._id}
                         onClick={() => step([...(path ?? []), { _id: folder._id, name: folder.name, visibility: folder.visibility, distinction: distinctions.get(folder._id) }], null)}
-                        className="flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50"
+                        className="flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none hover:bg-accent hover:[--folder-max-l:0.59] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50"
                       >
-                        <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <FolderIcon color={folder.color} />
                         <span title={folder.name} className="min-w-0 flex-1 truncate">
                           {folder.name}
                         </span>

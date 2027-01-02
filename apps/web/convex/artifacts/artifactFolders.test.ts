@@ -47,12 +47,12 @@ describe("artifact folders", () => {
       { _id: design, name: "Design", visibility: "team" },
       { _id: nested, name: "Design", visibility: "team" },
     ]);
-    await asUser.mutation(artifactFolders.rename, { folderId: design, name: " zebra " });
+    await asUser.mutation(artifactFolders.update, { folderId: design, name: " zebra " });
     expect((await asUser.query(artifactFolders.list, { projectId })).map((item) => item.name)).toEqual(["archive", "Design", "zebra"]);
     expect((await asUser.query(artifactFolders.getPath, { projectId, folderId: nested }))?.[0].name).toBe("zebra");
 
     await expect(folder("  ")).rejects.toThrow(errors.ARTIFACT_FOLDER_NAME_REQUIRED);
-    await expect(asUser.mutation(artifactFolders.rename, { folderId: design, name: "x".repeat(121) })).rejects.toThrow(errors.artifactFolderNameTooLong(120));
+    await expect(asUser.mutation(artifactFolders.update, { folderId: design, name: "x".repeat(121) })).rejects.toThrow(errors.artifactFolderNameTooLong(120));
 
     // The 201st folder in one place is refused, not silently left out of the list.
     await t.run(async (run) => {
@@ -62,6 +62,35 @@ describe("artifact folders", () => {
       for (let index = 0; index < 199; index++) await run.db.insert("artifactFolders", row);
     });
     await expect(folder("One more", design)).rejects.toThrow("At most 200 folders fit in one place");
+  });
+
+  // The test above is about names and order, and its folders are colorless.
+  test("a palette color is set, kept through a rename and a move, and cleared; subfolders don't take it", async () => {
+    const { asUser, asMember, projectId, folder, t } = await setup();
+    const blue = "#3b82f6";
+    const folderId = await asUser.mutation(artifactFolders.create, { projectId, name: "Design", color: blue });
+    const nested = await folder("Nested", folderId);
+    const target = await folder("Target");
+    const colorOf = async (id: Id<"artifactFolders">, parentId?: Id<"artifactFolders">) =>
+      (await asMember.query(artifactFolders.list, { projectId, parentId })).find((item) => item._id === id)?.color;
+    expect(await colorOf(folderId)).toBe(blue);
+    expect(await colorOf(nested, folderId)).toBeUndefined();
+
+    await asUser.mutation(artifactFolders.update, { folderId, name: "Brand" });
+    await asUser.mutation(artifactFolders.move, { folderId, parentId: target });
+    expect(await colorOf(folderId, target)).toBe(blue);
+
+    // A color alone leaves the name and its place in the order.
+    await asMember.mutation(artifactFolders.update, { folderId, color: "#fde047" });
+    expect(await t.run((run) => run.db.get("artifactFolders", folderId))).toMatchObject({ name: "Brand", nameSortKey: "brand", color: "#fde047" });
+    for (const bad of ["#123456", "blue", ""]) {
+      await expect(asUser.mutation(artifactFolders.update, { folderId, color: bad })).rejects.toThrow(errors.ARTIFACT_FOLDER_COLOR_INVALID);
+      await expect(asUser.mutation(artifactFolders.create, { projectId, name: "Bad", color: bad })).rejects.toThrow(errors.ARTIFACT_FOLDER_COLOR_INVALID);
+    }
+    // The CLI has no other way to say which ones exist.
+    expect(errors.ARTIFACT_FOLDER_COLOR_INVALID).toContain(blue);
+    await asUser.mutation(artifactFolders.update, { folderId, color: null });
+    expect(await t.run((run) => run.db.get("artifactFolders", folderId))).not.toHaveProperty("color");
   });
 
   test("only an empty folder is deleted, and a hidden private artifact counts", async () => {
@@ -111,7 +140,8 @@ describe("artifact folders", () => {
       [asOutsider, "Not a member of this workspace"],
     ] as const) {
       await expect(as.mutation(artifactFolders.create, { projectId, name: "Mine" })).rejects.toThrow(denied);
-      await expect(as.mutation(artifactFolders.rename, { folderId, name: "Mine" })).rejects.toThrow(denied);
+      await expect(as.mutation(artifactFolders.update, { folderId, name: "Mine" })).rejects.toThrow(denied);
+      await expect(as.mutation(artifactFolders.update, { folderId, color: "#3b82f6" })).rejects.toThrow(denied);
       await expect(as.mutation(artifactFolders.remove, { folderId })).rejects.toThrow(denied);
     }
     for (const as of [asOutsider, t]) {
@@ -176,6 +206,9 @@ describe("artifact folders", () => {
     const where = async (args: Partial<Parameters<typeof asUser.query<typeof artifacts.listProjectArtifacts>>[1]>) =>
       (await asUser.query(artifacts.listProjectArtifacts, { projectId, paginationOpts: firstPage, ...args })).page.map((item) => [item.name, item.folderName]).sort();
     expect(await where({ search: "doc", withFolderNames: true })).toEqual([["B doc", "Design"], ["Deep doc", "Deep"], ["Mine doc", "Design"], ["Root doc", undefined], ["Second root doc", undefined], ["a doc", "Design"]]);
+    await asUser.mutation(artifactFolders.update, { folderId: deep, color: "#3b82f6" });
+    const [colored] = (await asUser.query(artifacts.listProjectArtifacts, { projectId, paginationOpts: firstPage, search: "deep", withFolderNames: true })).page;
+    expect(colored).toMatchObject({ folderName: "Deep", folderColor: "#3b82f6" });
     expect(await where({ search: "deep" })).toEqual([["Deep doc", undefined]]);
     expect(await where({ folderId: deep })).toEqual([["Deep doc", undefined]]);
   });
@@ -373,7 +406,7 @@ describe("private artifact folders", () => {
       for (const attempt of [
         () => as.mutation(artifacts.moveTaskArtifact, { artifactId: theirs, taskId: null, folderId: mine, apiKey }),
         () => as.mutation(artifactFolders.create, { projectId, parentId: mine, name: "Mine too", apiKey }),
-        () => as.mutation(artifactFolders.rename, { folderId: mine, name: "Yours", apiKey }),
+        () => as.mutation(artifactFolders.update, { folderId: mine, name: "Yours", apiKey }),
         () => as.mutation(artifactFolders.move, { folderId: nested, parentId: null, apiKey }),
         () => as.mutation(artifactFolders.move, { folderId: design, parentId: mine, apiKey }),
         () => as.mutation(artifactFolders.remove, { folderId: mine, apiKey }),

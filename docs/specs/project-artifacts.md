@@ -114,8 +114,9 @@ and the CLI can list the whole project.
   second is Private and "Team, by you".
 - `[projectId, visibility, updatedAt]` and
   `[projectId, createdBy, visibility, updatedAt]`: the same two for the whole
-  project, by last update only. `listProjectArtifacts` refuses another sort
-  without a `folderId` (null is the root).
+  project, by last update only. `listProjectArtifacts` uses that order
+  whatever `sort` says when there is no `folderId` (null is the root), so a
+  page opened before folders shipped keeps working.
 - "Owned by anyone" (team plus your private) and "Owned by you" (your team plus
   your private) merge two ranges with `mergedStream`, then paginate.
 - `search_name` on `name`, filter fields `projectId`, `visibility`,
@@ -131,8 +132,9 @@ The Type filter is a stream filter, not an index field.
 
 ### `artifactFolders` (new, OS-3495)
 
-`{ projectId, parentId?, visibility, name, nameSortKey, createdBy, updatedBy,
-createdAt, updatedAt }`. An absent `parentId` means the root.
+`{ projectId, parentId?, visibility, name, nameSortKey, color?, createdBy,
+updatedBy, createdAt, updatedAt }`. An absent `parentId` means the root, and an
+absent `color` (OS-3509) no color.
 
 - Indexes: `[projectId, parentId, visibility, nameSortKey]` lists the team's
   folders. `[projectId, parentId, createdBy, visibility, nameSortKey]`
@@ -285,14 +287,14 @@ artifact's visibility check. Comment rows keep everything else.
 
 OS-3112. Folders organize project artifacts. OS-3495 shipped creating,
 renaming, deleting, and browsing team folders, OS-3496
-[moving](#moving-within-the-project), and OS-3497
-[private folders](#private-folders).
+[moving](#moving-within-the-project), OS-3497
+[private folders](#private-folders), and OS-3509 [colors](#folder-colors).
 
 - **Any depth, any name.** Folders nest without a limit, and two folders in
   one place can share a name: IDs identify them, in links and commands too. A
   name is 1 to 120 characters after trimming.
-- **Who can:** `TASK_VIEW` lists folders. `TASK_UPDATE` creates, renames, and
-  deletes them, as for Team artifacts. Without access, reads find nothing and
+- **Who can:** `TASK_VIEW` lists folders. `TASK_UPDATE` creates, renames,
+  colors, and deletes them, as for Team artifacts. Without access, reads find nothing and
   writes fail with the missing permission, as for artifacts.
 - **Only an empty folder can be deleted.** One that holds a folder or a file
   is refused. A private artifact can sit in a team folder, where only its
@@ -320,6 +322,28 @@ renaming, deleting, and browsing team folders, OS-3496
 - **Leaving the project clears the folder.** An artifact moved into a task
   loses its `folderId`. A task artifact moved to the project lands in the
   folder the move names, or at the root.
+
+### Folder colors
+
+OS-3509. A folder can have a color from the extended palette, as Lists do. The
+server rejects any other value.
+
+- **It belongs to the folder**, so everyone who sees the folder sees the same
+  color. Renaming or moving the folder keeps it. Subfolders don't take it.
+- **It changes nothing else:** not sorting, search, or privacy. The lock still
+  marks a private folder.
+- **Only the icon is colored**, never the card or row: a full-color outline and
+  a light fill. It shows wherever the folder's own icon does: on the Artifacts
+  page in the grid, the list, and the folder name of a search result, and in the
+  "Move to…" picker. The breadcrumb has no icon. A folder without a color keeps
+  the muted outline.
+- **Every color is visible in both themes.** Pale yellow on a white card has a
+  contrast of 1.3:1, and dark purple on a dark one 2.5:1. So the outline keeps
+  its hue while its OKLCH lightness is at most 0.63 in the light theme and at
+  least 0.6 in the dark one. That gives every color at least 3:1, also on a
+  hovered row. The accent background of a hovered picker row or a list row under
+  a drag is darker in the light theme, so the limit there is 0.59. The fill uses the color as picked, which keeps two
+  shades of one hue apart.
 
 ### Private folders
 
@@ -421,7 +445,7 @@ or with a picker.
 - **A folder takes everything along.** What is in it points at the folder, so
   one row changes, whatever it holds. That includes private files the mover
   can't see, which stay private. The moved folder's own `updatedAt` and
-  `updatedBy` are stamped, as on a rename; nothing sorts by them.
+  `updatedBy` are stamped, as on an edit; nothing sorts by them.
 - **Rejected:** a folder into itself or a folder inside it, a destination in
   another project or not there ("Folder not found"), a destination that
   already holds 200 folders, a folder into one of the other visibility, and
@@ -745,14 +769,18 @@ sidebar's **Artifacts** row sits under Threads.
     shows.
   - Folders that share a name in one place are told apart by the day they were
     made, with the time if the days match, or the end of their IDs if the
-    minutes do too. The page shows none of it: it is in the folder's tooltip and
-    accessible name. The move picker shows it, also once the folder is open, and
-    so does the toast after a move.
+    minutes do too. The cards and rows don't show it: it is in the folder's
+    tooltip and accessible name, and, since touch opens no tooltip, at the top of
+    its `...` menu and in that button's name. The move picker shows it, also once
+    the folder is open, and so does the toast after a move.
   - Every folder has a tooltip, on hover and keyboard focus: its full name, then
     "Created by Ann Lee on Dec 20, 2026". The name comes from
-    `projects.members.listAssignable`, read only while a tooltip is open, so the
-    page load has no extra subscription. While it loads, or if the creator has
-    left the project, the line says "Created on Dec 20, 2026".
+    `projects.members.listAssignable`, read only while a tooltip is open. It
+    opens after 300 ms, so neither the page load nor a pointer passing over
+    folders adds a subscription. While it loads, or if the creator has
+    left the project, the line says "Created on Dec 20, 2026". A private folder's
+    tooltip ends with "Private: only you and your agents", so its lock has no
+    tooltip of its own.
   - Type, Owner, and Sort apply to files only; folders stay in view so you can
     keep browsing. With no matching file they show above "No artifacts match".
   - A search replaces both with matches from the whole project. Opening another
@@ -760,8 +788,8 @@ sidebar's **Artifacts** row sits under Threads.
     folder ("Artifacts" at the root). In a list row the folder is muted text
     right after the name and badge, and on phones under them. Inside a folder a
     line above them says "Results from all folders". `listProjectArtifacts`
-    adds `folderName` for a search with `withFolderNames`, one read per
-    distinct folder. Only this page asks: a search can match 200 files, and the
+    adds `folderName` and `folderColor` for a search with `withFolderNames`, one
+    read per distinct folder. Only this page asks: a search can match 200 files, and the
     composer and MCP show no folder.
   - Inside a folder the header is a breadcrumb: `Artifacts > Design > Q3`. The
     folder and the two above it always show, and deeper paths fold the rest
@@ -773,8 +801,11 @@ sidebar's **Artifacts** row sits under Threads.
   - A private folder carries the lock of a private file, in the list and beside
     its name in the breadcrumb, and its accessible name says "private folder".
     It sorts by name among the team's.
-  - A folder's `...` menu: Rename…, Move to…, Copy link, Copy ID, Delete… .
-    Rename, Move, and Delete are for members.
+  - A folder's `...` menu: Edit…, Move to…, Copy link, Copy ID, Delete… .
+    Edit, Move, and Delete are for members. Edit, New folder, and Private folder
+    open one dialog, with the [color](#folder-colors) beside the name as in the
+    List dialog. Editing sends only what changed, so it doesn't undo a
+    teammate's change to the other one.
   - Files and folders [move](#moving-within-the-project) by drag and drop or
     from their `...` menu.
   - An empty folder says "This folder is empty" and offers New document and
@@ -1080,11 +1111,13 @@ alias for existing scripts.
 - `delete <id>`
 - `threads <id>`: the threads about the artifact ([artifact sidebar](#artifact-sidebar)).
 - `folders list [--parent <folderId>]`, `folders create --name <name>
-  [--parent <folderId>] [--private]`, `folders rename <folderId> --name
-  <name>`, `folders delete <folderId>` (OS-3495), and `folders move <folderId>
-  (--to-folder <folderId> | --to-root)` (OS-3496). `list` shows one level;
-  without `--parent`, the root's folders. It marks a private folder with
-  `private`. `--private` (OS-3497) is for a folder at the root; with
+  [--parent <folderId>] [--color <hex>] [--private]`, `folders update <folderId>
+  [--name <name>] [--color <hex> | --clear-color]`, `folders delete <folderId>`
+  (OS-3495), and `folders move <folderId> (--to-folder <folderId> | --to-root)`
+  (OS-3496). `update` replaced `rename` before either shipped and, as for Lists,
+  needs at least one change (OS-3509). `list` shows one level; without
+  `--parent`, the root's folders. It marks a private folder with `private` and
+  ends a colored one's line with the color. `--private` (OS-3497) is for a folder at the root; with
   `--parent` a folder has its parent's visibility anyway, and `--private` in a
   team folder fails.
 - `create --folder` means a project artifact in that folder, Team unless
@@ -1121,11 +1154,12 @@ new name and, for existing configs, its old `*_task_artifact*` name
 - New tool: `list_artifact_versions { artifactId }`, the first 100
   versions without content (OS-2864, with `versionId` on `get_artifact`).
 - Folders (OS-3495): `list_artifact_folders { parentId? }`,
-  `create_artifact_folder { name, parentId?, visibility? }`, `update_artifact_folder
-  { folderId, name }`, `delete_artifact_folder { folderId }`. `create_artifact`
+  `create_artifact_folder { name, parentId?, visibility?, color? }`,
+  `update_artifact_folder { folderId, name?, color? }`, `delete_artifact_folder { folderId }`. `create_artifact`
   and `list_artifacts` take `folderId`, and summaries carry it. Listing a
   missing folder fails, as on the CLI. OS-3497 added `visibility` to
-  `create_artifact_folder` and to each listed folder. OS-3496 added `move_artifact_folder
+  `create_artifact_folder` and to each listed folder. OS-3509 added `color` there
+  and to `update_artifact_folder`, where null clears it. OS-3496 added `move_artifact_folder
   { folderId, parentId }`, with null for the root. It is its own tool, like
   `move_artifact`, so a rename and a move can't half succeed. `create_artifact` with a `folderId` and
   no `projectId` uses the folder's project. A team

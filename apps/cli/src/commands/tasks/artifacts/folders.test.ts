@@ -23,7 +23,7 @@ describe("artifacts folders", () => {
     });
   });
 
-  it("lists, creates, renames, moves, and deletes by folder ID", async () => {
+  it("lists, creates, updates, moves, and deletes by folder ID", async () => {
     const folders = [{ _id: "folder_1", name: "Reports" }];
     query.mockResolvedValue(folders);
     await run("list", "--json");
@@ -35,11 +35,21 @@ describe("artifacts folders", () => {
     expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.create, { projectId: "proj_1", name: "Weekly", parentId: "folder_1" });
     expect(printed()).toEqual({ folderId: "folder_2" });
     artifactFoldersCommand.commands.find((command) => command.name() === "create")?.setOptionValue("parent", undefined);
-    await run("create", "--name", "Drafts", "--private", "--json");
-    expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.create, { projectId: "proj_1", name: "Drafts", visibility: "private" });
+    await run("create", "--name", "Drafts", "--private", "--color", "#3b82f6", "--json");
+    expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.create, { projectId: "proj_1", name: "Drafts", color: "#3b82f6", visibility: "private" });
 
-    await run("rename", "folder_2", "--name", "Daily", "--json");
-    expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.rename, { folderId: "folder_2", name: "Daily" });
+    await expect(run("update", "folder_2", "--json")).rejects.toThrow("No updates provided. Pass --name, --color, or --clear-color.");
+    await run("update", "folder_2", "--name", "Daily", "--json");
+    expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.update, { folderId: "folder_2", name: "Daily" });
+    // Commander keeps the last parse's options.
+    const update = artifactFoldersCommand.commands.find((command) => command.name() === "update");
+    update?.setOptionValue("name", undefined);
+    await run("update", "folder_2", "--color", "#ef4444", "--json");
+    expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.update, { folderId: "folder_2", color: "#ef4444" });
+    await expect(run("update", "folder_2", "--color", "#ef4444", "--clear-color", "--json")).rejects.toThrow("Pass either --color or --clear-color, not both.");
+    update?.setOptionValue("color", undefined);
+    await run("update", "folder_2", "--clear-color", "--json");
+    expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.update, { folderId: "folder_2", color: null });
 
     await expect(run("move", "folder_2", "--json")).rejects.toThrow("Pass --to-folder <folderId> or --to-root");
     await run("move", "folder_2", "--to-folder", "folder_1", "--json");
@@ -56,11 +66,11 @@ describe("artifacts folders", () => {
   });
 
   it("prints one safe row per folder, and fails for a parent that is gone", async () => {
-    query.mockResolvedValueOnce([{ _id: "folder_1", name: "Re\nports\u001b[2J", visibility: "team" }, { _id: "folder_2", name: "Mine", visibility: "private" }]);
+    query.mockResolvedValueOnce([{ _id: "folder_1", name: "Re\nports\u001b[2J", visibility: "team" }, { _id: "folder_2", name: "Mine", visibility: "private", color: "#3b82f6" }]);
     // Commander keeps the last parse's options.
     artifactFoldersCommand.commands.find((command) => command.name() === "list")?.setOptionValue("json", undefined);
     await run("list");
-    expect(vi.mocked(console.log).mock.calls.flat().filter((line) => String(line).includes("folder_"))).toEqual(["  - Re ports (folder_1)", "  - Mine (folder_2) private"]);
+    expect(vi.mocked(console.log).mock.calls.flat().filter((line) => String(line).includes("folder_"))).toEqual(["  - Re ports (folder_1)", "  - Mine (folder_2) private #3b82f6"]);
 
     query.mockReset().mockResolvedValueOnce(null);
     await expect(run("list", "--parent", "folder_gone")).rejects.toThrow("Folder not found");

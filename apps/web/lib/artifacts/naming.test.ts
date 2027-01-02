@@ -17,5 +17,7 @@ test("namesakes get the shortest label that tells all of them apart", () => {
   const ids = labels(folder("x11111", "Design", morning), folder("x22222", "Design", morning));
   expect(ids[0]).toMatch(/ · 11111$/);
   expect(ids[1]).toMatch(/ · 22222$/);
-  expect(new Set(labels(folder("a11111", "Design", morning), folder("b11111", "Design", morning))).size).toBe(2);
+  // Still a date, for the tooltip's "Created on".
+  const day = morning.toLocaleDateString(undefined, { dateStyle: "medium" });
+  expect(labels(folder("a11111", "Design", morning), folder("b11111", "Design", morning))).toEqual([`${day} · a11111`, `${day} · b11111`]);
 });

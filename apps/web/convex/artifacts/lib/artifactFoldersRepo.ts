@@ -99,7 +99,7 @@ export async function listPrivateArtifactsOnlyIn(ctx: Ctx, { _id, projectId }: D
 
 export async function insertArtifactFolder(
   ctx: MutationCtx,
-  folder: { projectId: Id<"projects">; parentId?: Id<"artifactFolders">; visibility: ArtifactVisibility; name: string },
+  folder: { projectId: Id<"projects">; parentId?: Id<"artifactFolders">; visibility: ArtifactVisibility; name: string; color?: string },
   userId: Id<"users">
 ): Promise<Id<"artifactFolders">> {
   const now = Date.now();
@@ -113,8 +113,15 @@ export async function insertArtifactFolder(
   });
 }
 
-export async function renameArtifactFolder(ctx: MutationCtx, folderId: Id<"artifactFolders">, name: string, userId: Id<"users">): Promise<void> {
-  await ctx.db.patch("artifactFolders", folderId, { name, nameSortKey: toArtifactNameSortKey(name), updatedBy: userId, updatedAt: Date.now() });
+export type ArtifactFolderPatch = { name?: string; color?: string };
+
+export async function updateArtifactFolder(ctx: MutationCtx, folderId: Id<"artifactFolders">, patch: ArtifactFolderPatch, userId: Id<"users">): Promise<void> {
+  await ctx.db.patch("artifactFolders", folderId, {
+    ...patch,
+    ...(patch.name !== undefined && { nameSortKey: toArtifactNameSortKey(patch.name) }),
+    updatedBy: userId,
+    updatedAt: Date.now(),
+  });
 }
 
 /** Only its parent changes: what it holds points at the folder itself. */

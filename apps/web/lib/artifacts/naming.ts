@@ -8,7 +8,7 @@ const LABELS = [
   ({ createdAt }: Namesake) => DAY.format(createdAt),
   ({ createdAt }: Namesake) => TIME.format(createdAt),
   ({ _id, createdAt }: Namesake) => `${DAY.format(createdAt)} · ${_id.slice(-5)}`,
-  ({ _id }: Namesake) => _id,
+  ({ _id, createdAt }: Namesake) => `${DAY.format(createdAt)} · ${_id}`,
 ];
 
 /** What tells folders of one name apart where they show together: the day each was made, and more when the days match. */

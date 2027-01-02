@@ -4936,7 +4936,7 @@ describe("handleMcpRequest artifact tools", () => {
 
   // docs/specs/project-artifacts.md#folders. No artifact test above reaches another module's functions.
   test("the folder tools call artifactFolders, in the connection's project", async () => {
-    const row = { _id: "folder_1", name: "Reports", projectId: "url_project_456", visibility: "team", createdBy: "user_1", updatedBy: "user_1", createdAt: 1, updatedAt: 1 };
+    const row = { _id: "folder_1", name: "Reports", projectId: "url_project_456", visibility: "team", color: "#3b82f6", createdBy: "user_1", updatedBy: "user_1", createdAt: 1, updatedAt: 1 };
     const runQuery = vi.fn().mockResolvedValue([row]);
     const runMutation = vi.fn().mockResolvedValue("folder_2");
     const ctx = { runQuery, runMutation } as unknown as ActionCtx;
@@ -4945,7 +4945,7 @@ describe("handleMcpRequest artifact tools", () => {
 
     const listed = await call("list_artifact_folders", {});
     // Only what an agent acts on, for up to 200 folders.
-    expect(JSON.parse((listed?.result as { content: { text: string }[] }).content[0].text)).toEqual([{ _id: "folder_1", name: "Reports", visibility: "team" }]);
+    expect(JSON.parse((listed?.result as { content: { text: string }[] }).content[0].text)).toEqual([{ _id: "folder_1", name: "Reports", visibility: "team", color: "#3b82f6" }]);
     await call("list_artifact_folders", { parentId: "folder_1" });
     expect(runQuery.mock.calls).toEqual([
       [api.artifacts.artifactFolders.list, { projectId: "url_project_456", apiKey: "sk_user_test" }],
@@ -4957,14 +4957,16 @@ describe("handleMcpRequest artifact tools", () => {
 
     const created = await call("create_artifact_folder", { name: "Weekly", parentId: "folder_1" });
     expect(JSON.parse((created?.result as { content: { text: string }[] }).content[0].text)).toEqual({ folderId: "folder_2" });
-    await call("create_artifact_folder", { name: "Drafts", visibility: "private" });
+    await call("create_artifact_folder", { name: "Drafts", visibility: "private", color: "#3b82f6" });
     await call("update_artifact_folder", { folderId: "folder_2", name: "Daily" });
+    await call("update_artifact_folder", { folderId: "folder_2", color: null });
     await call("move_artifact_folder", { folderId: "folder_2", parentId: null });
     await call("delete_artifact_folder", { folderId: "folder_2" });
     expect(runMutation.mock.calls).toEqual([
       [api.artifacts.artifactFolders.create, { projectId: "url_project_456", name: "Weekly", parentId: "folder_1", apiKey: "sk_user_test" }],
-      [api.artifacts.artifactFolders.create, { projectId: "url_project_456", name: "Drafts", visibility: "private", apiKey: "sk_user_test" }],
-      [api.artifacts.artifactFolders.rename, { folderId: "folder_2", name: "Daily", apiKey: "sk_user_test" }],
+      [api.artifacts.artifactFolders.create, { projectId: "url_project_456", name: "Drafts", visibility: "private", color: "#3b82f6", apiKey: "sk_user_test" }],
+      [api.artifacts.artifactFolders.update, { folderId: "folder_2", name: "Daily", apiKey: "sk_user_test" }],
+      [api.artifacts.artifactFolders.update, { folderId: "folder_2", color: null, apiKey: "sk_user_test" }],
       [api.artifacts.artifactFolders.move, { folderId: "folder_2", parentId: null, apiKey: "sk_user_test" }],
       [api.artifacts.artifactFolders.remove, { folderId: "folder_2", apiKey: "sk_user_test" }],
     ]);
@@ -4972,6 +4974,7 @@ describe("handleMcpRequest artifact tools", () => {
     runMutation.mockClear();
     expect((await call("create_artifact_folder", { name: " " }))?.error?.code).toBe(-32602);
     expect((await call("create_artifact_folder", { name: "Drafts", visibility: "secret" }))?.error?.code).toBe(-32602);
+    expect((await call("update_artifact_folder", { folderId: "folder_2" }))?.error?.code).toBe(-32602);
     expect((await call("delete_artifact_folder", {}))?.error?.code).toBe(-32602);
     // A forgotten parent is a mistake, not the root.
     expect((await call("move_artifact_folder", { folderId: "folder_2" }))?.error?.code).toBe(-32602);

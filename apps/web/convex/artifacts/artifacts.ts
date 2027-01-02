@@ -167,12 +167,12 @@ export const listProjectArtifacts = query({
     paginationOpts: paginationOptsValidator,
     /** Default `anyone`: the team's artifacts and the caller's private ones. */
     owner: v.optional(artifactOwnerFilterValidator),
-    /** Default `updatedAt`, the only one without a `folderId`. A search ignores it. */
+    /** Default `updatedAt`. Without a `folderId` every sort is that one. A search ignores it. */
     sort: v.optional(artifactListSortValidator),
     contentType: v.optional(artifactContentTypeValidator),
     /** Covers the whole project, whatever `folderId` says. */
     search: v.optional(v.string()),
-    /** Adds `folderName` to search results, at a read for each folder they are in. */
+    /** Adds `folderName` and `folderColor` to search results, at a read for each folder they are in. */
     withFolderNames: v.optional(v.boolean()),
     /** Only what is directly in this folder, or at the root for null. Without one, the whole project. */
     folderId: v.optional(v.union(v.string(), v.null())),
@@ -188,8 +188,6 @@ export const listProjectArtifacts = query({
       return { page: [], isDone: true, continueCursor: "" };
     }
     const search = normalizeArtifactSearch(args.search);
-    const sort = args.sort ?? "updatedAt";
-    ensure(search !== undefined || folderId !== undefined || sort === "updatedAt").isTrue(errors.ARTIFACT_SORT_NEEDS_FOLDER);
     const result = await paginateProjectArtifacts(
       ctx,
       {
@@ -197,7 +195,7 @@ export const listProjectArtifacts = query({
         folderId,
         userId: auth.user._id,
         owner: args.owner ?? "anyone",
-        sort,
+        sort: args.sort ?? "updatedAt",
         contentType: args.contentType,
         search,
       },
@@ -208,7 +206,7 @@ export const listProjectArtifacts = query({
     const page = await join(result.page)
       .on((artifact) => artifact.folderId)
       .with((ids) => getArtifactFoldersByIds(ctx, ids))
-      .selectAll((artifact, folder) => ({ ...toTaskArtifactSummary(artifact), ...(folder && { folderName: folder.name }) }));
+      .selectAll((artifact, folder) => ({ ...toTaskArtifactSummary(artifact), ...(folder && { folderName: folder.name, folderColor: folder.color }) }));
     return { ...result, page };
   },
 });

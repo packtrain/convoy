@@ -2062,7 +2062,7 @@ export function getToolDefinitions(
     {
       name: "list_artifact_folders",
       description:
-        "List the folders of the project's artifacts directly in parentId, or at the root without it, by name: the team's and the user's own private ones, each with its visibility. Folder names can repeat, so use IDs.",
+        "List the folders of the project's artifacts directly in parentId, or at the root without it, by name: the team's and the user's own private ones, each with its visibility and its color, if it has one. Folder names can repeat, so use IDs.",
       inputSchema: {
         type: "object",
         properties: {
@@ -2086,20 +2086,26 @@ export function getToolDefinitions(
             enum: ["private", "team"],
             description: "For a folder at the root: private (only the user and their agents see it and everything in it) or team (default). With parentId, omit it: another one than the parent's fails.",
           },
+          color: { type: "string", enum: [...EXTENDED_COLOR_PALETTE], description: "Folder icon color from the supported palette (default: none)" },
         },
         required: ["name"],
       },
     },
     {
       name: "update_artifact_folder",
-      description: "Rename an artifact folder",
+      description: "Rename an artifact folder or change its icon color, for everyone who sees it. Pass at least one of name and color.",
       inputSchema: {
         type: "object",
         properties: {
-          folderId: { type: "string", description: "The folder ID to rename" },
+          folderId: { type: "string", description: "The folder ID to update" },
           name: { type: "string", description: "New folder name (max 120 chars)" },
+          color: {
+            type: ["string", "null"],
+            enum: [...EXTENDED_COLOR_PALETTE, null],
+            description: "New folder icon color from the supported palette, or null to clear it",
+          },
         },
-        required: ["folderId", "name"],
+        required: ["folderId"],
       },
     },
     {

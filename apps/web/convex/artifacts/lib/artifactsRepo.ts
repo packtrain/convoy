@@ -59,7 +59,7 @@ export async function listArtifactsByTaskNewestFirst(ctx: Ctx, taskId: Id<"tasks
     .collect();
 }
 
-// The whole project sorts by `updatedAt` only; the other sorts need a folder (`listProjectArtifacts` refuses them without one).
+// The whole project sorts by `updatedAt` only; the other sorts need a folder.
 const LIST_INDEX = "by_project_and_visibility_and_updatedAt";
 const OWNER_LIST_INDEX = "by_project_and_createdBy_and_visibility_and_updatedAt";
 
@@ -109,7 +109,9 @@ export async function paginateProjectArtifacts(
 ): Promise<PaginationResult<Doc<"artifacts">>> {
   const ranges: readonly ListRange[] = OWNER_RANGES[args.owner];
   if (args.search) return { page: await searchProjectArtifacts(ctx, { ...args, search: args.search }, ranges), isDone: true, continueCursor: "" };
-  const { projectId, userId, sort, contentType } = args;
+  const { projectId, userId, contentType } = args;
+  // Pages opened before folders shipped still ask for the other sorts without one.
+  const sort = args.folderId === undefined ? "updatedAt" : args.sort;
   const order = sort === "name" ? "asc" : "desc";
   const streams = ranges.map(({ owner, visibility }) => {
     const query = stream(ctx.db, schema).query("artifacts");

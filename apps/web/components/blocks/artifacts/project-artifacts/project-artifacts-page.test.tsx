@@ -20,7 +20,7 @@ let pinnedIds: string[] | null = [];
 let locationSearch = "";
 let viewerId: string | undefined;
 let authUserId = "auth_1";
-type FolderList = { _id: string; name: string; parentId?: string; visibility?: "private" | "team"; createdAt?: number; createdBy?: string; projectId?: string }[] | undefined;
+type FolderList = { _id: string; name: string; color?: string; parentId?: string; visibility?: "private" | "team"; createdAt?: number; createdBy?: string; projectId?: string }[] | undefined;
 let folders: FolderList = [];
 let folderPath: { _id: string; name: string; visibility?: "private" | "team" }[] | null | undefined;
 /** Per parent, for a test that needs levels to differ or to load; the rest get `folders`. */
@@ -132,6 +132,9 @@ const artifact = (id: string, name: string, extra: Record<string, unknown> = {})
   updatedAt: Date.now(),
   ...extra,
 });
+
+/** The colors of the folder icons in `element`; a colorless one has none. */
+const iconColors = (element: HTMLElement) => [...element.querySelectorAll("svg")].map((icon) => icon.style.getPropertyValue("--folder-color")).filter(Boolean);
 
 describe("ProjectArtifactsPage", () => {
   test("cards show name, time, and the stored preview, and link to the full page; private ones carry a lock", () => {
@@ -375,6 +378,7 @@ describe("ProjectArtifactsPage", () => {
       { _id: "f1", name: "Reports", createdAt: new Date(2026, 2, 5, 9, 30).getTime() },
       { _id: "f2", name: "reports", createdAt: new Date(2026, 3, 7).getTime() },
       { _id: "f3", name: "Weekly", createdAt: new Date(2026, 3, 7).getTime(), createdBy: "user_ann", projectId: "project_1" },
+      { _id: "f4", name: "Yours", visibility: "private", createdAt: new Date(2026, 3, 7).getTime(), projectId: "project_1" },
     ];
     results = [artifact("a1", "Runbook", { projectId: "project_1" })];
     render(<ProjectArtifactsPage />);
@@ -388,9 +392,30 @@ describe("ProjectArtifactsPage", () => {
     expect(screen.getByRole("link", { name: `reports, folder, created ${day(new Date(2026, 3, 7))}` })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Weekly, folder" }).textContent).toBe("Weekly");
 
+    // Touch opens no tooltip, so the menu that edits, moves and deletes says which namesake it is for.
+    fireEvent.pointerDown(screen.getByRole("button", { name: `Actions for Reports, created ${day(new Date(2026, 2, 5))}` }), { button: 0, ctrlKey: false });
+    expect(within(await screen.findByRole("menu")).getByText(`Created ${day(new Date(2026, 2, 5))}`)).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Actions for Weekly" }), { button: 0, ctrlKey: false });
+    expect(within(await screen.findByRole("menu")).queryByText(/Created/)).toBeNull();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
     // Every folder's tooltip says who made it and when. Members are read only while one is open.
     const weekly = screen.getByRole("link", { name: "Weekly, folder" });
+    // Not even while the pointer passes over it.
+    fireEvent.pointerMove(weekly);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    fireEvent.pointerLeave(weekly);
     expect(memberArgs).not.toHaveBeenCalled();
+    // One tooltip per folder, also over the lock: a second one would close it.
+    const yours = screen.getByRole("link", { name: "Yours, private folder" });
+    fireEvent.pointerMove(within(yours).getByLabelText("Private"));
+    const yoursTooltip = `YoursCreated on ${day(new Date(2026, 3, 7))}Private: only you and your agents`;
+    expect((await screen.findByRole("tooltip")).textContent).toBe(yoursTooltip);
+    fireEvent.pointerLeave(yours);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
     fireEvent.focus(weekly);
     expect((await screen.findByRole("tooltip")).textContent).toBe(`WeeklyCreated on ${day(new Date(2026, 3, 7))}`);
     expect(memberArgs).toHaveBeenLastCalledWith({ projectId: "project_1" });
@@ -408,7 +433,7 @@ describe("ProjectArtifactsPage", () => {
     fireEvent.blur(reports);
 
     const links = () => screen.getAllByRole("link").map((link) => link.getAttribute("href"));
-    const expected = ["/o/org/WEB/artifacts?folder=f1", "/o/org/WEB/artifacts?folder=f2", "/o/org/WEB/artifacts?folder=f3", "/o/org/WEB/artifacts/a1"];
+    const expected = ["/o/org/WEB/artifacts?folder=f1", "/o/org/WEB/artifacts?folder=f2", "/o/org/WEB/artifacts?folder=f3", "/o/org/WEB/artifacts?folder=f4", "/o/org/WEB/artifacts/a1"];
     expect(links()).toEqual(expected);
     expect(folderArgs).toHaveBeenLastCalledWith({ projectId: "project_1" });
 
@@ -420,11 +445,12 @@ describe("ProjectArtifactsPage", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     expectNameOnly();
     // Results come from every folder, so each says where it is, in rows and in cards.
-    results = [artifact("a1", "Runbook"), artifact("a2", "Run log", { folderId: "f9", folderName: "Archive" })];
+    results = [artifact("a1", "Runbook"), artifact("a2", "Run log", { folderId: "f9", folderName: "Archive", folderColor: "#3b82f6" })];
     fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: "run" } });
     expect(links()).toEqual(["/o/org/WEB/artifacts/a1", "/o/org/WEB/artifacts/a2"]);
     expect(within(screen.getByRole("link", { name: /Runbook/ })).getByText("Artifacts")).toBeTruthy();
     expect(within(screen.getByRole("link", { name: /Run log/ })).getByText("Archive")).toBeTruthy();
+    expect([/Runbook/, /Run log/].map((name) => iconColors(screen.getByRole("link", { name })))).toEqual([[], ["#3b82f6"]]);
     fireEvent.pointerDown(screen.getByRole("button", { name: "Filter and sort" }), { button: 0, ctrlKey: false });
     fireEvent.click(await screen.findByRole("menuitemradio", { name: "Grid" }));
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
@@ -548,7 +574,7 @@ describe("ProjectArtifactsPage", () => {
     locationSearch = "?folder=f1";
     folderPath = [{ _id: "f1", name: "Reports" }];
     folders = [
-      { _id: "f2", name: "Weekly", parentId: "f1" },
+      { _id: "f2", name: "Weekly", parentId: "f1", color: "#ef4444" },
       { _id: "f3", name: "Same", parentId: "f1", createdAt: new Date(2026, 2, 5).getTime() },
       { _id: "f4", name: "Same", parentId: "f1", createdAt: new Date(2026, 3, 7).getTime() },
     ];
@@ -564,6 +590,7 @@ describe("ProjectArtifactsPage", () => {
     const file = await open("Runbook");
     expect(file.getByText("Reports")).toBeTruthy();
     expect(file.getByText("Current location")).toBeTruthy();
+    expect(iconColors(file.getByRole("button", { name: "Weekly" }))).toEqual(["#ef4444"]);
     expect(moveHere(file).disabled).toBe(true);
     // A step replaces the focused button, so focus goes on: into the new list, then back to the folder it came from.
     fireEvent.click(file.getByRole("button", { name: "Weekly" }));
@@ -868,31 +895,44 @@ describe("ProjectArtifactsPage", () => {
     expect(screen.getByRole("link", { name: "Back to artifacts" }).getAttribute("href")).toBe("/o/org/WEB/artifacts");
   });
 
-  test("members create, rename, and delete folders; viewers only copy their link and ID", async () => {
+  test("members create, edit, and delete folders; viewers only copy their link and ID", async () => {
     locationSearch = "?folder=f1";
     folderPath = [{ _id: "f1", name: "Reports" }];
-    folders = [{ _id: "f2", name: "Weekly" }];
+    folders = [{ _id: "f2", name: "Weekly", color: "#ef4444" }, { _id: "f3", name: "Yearly" }];
     render(<ProjectArtifactsPage />);
+    expect(["Weekly, folder", "Yearly, folder"].map((name) => iconColors(screen.getByRole("link", { name })))).toEqual([["#ef4444"], []]);
     const openMenu = (name: string) => fireEvent.pointerDown(screen.getByRole("button", { name }), { button: 0, ctrlKey: false });
-    const nameFolder = async (title: string, name: string, action: string) => {
+    const pickColor = async (color: string) => {
+      fireEvent.click(screen.getByRole("button", { name: "Folder color" }));
+      fireEvent.click(await screen.findByRole("button", { name: color }));
+      fireEvent.keyDown(screen.getByRole("button", { name: color }), { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("button", { name: color })).toBeNull());
+    };
+    const saveFolder = async (title: string, { name, color }: { name?: string; color?: string }, action: string) => {
       const dialog = within(await screen.findByRole("dialog", { name: title }));
       const button = dialog.getByRole("button", { name: action }) as HTMLButtonElement;
       // Nothing typed, or nothing changed.
       expect(button.disabled).toBe(true);
-      fireEvent.change(dialog.getByRole("textbox", { name: "Folder name" }), { target: { value: ` ${name} ` } });
+      if (color) await pickColor(color);
+      if (name) fireEvent.change(dialog.getByRole("textbox", { name: "Folder name" }), { target: { value: ` ${name} ` } });
       fireEvent.click(button);
       await waitFor(() => expect(screen.queryByRole("dialog", { name: title })).toBeNull());
     };
 
     openMenu("More ways to create an artifact");
     fireEvent.click(await screen.findByRole("menuitem", { name: "New folder" }));
-    await nameFolder("New folder", "Monthly", "Create");
-    expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.create), { projectId: "project_1", parentId: "f1", visibility: "team", name: "Monthly" });
+    await saveFolder("New folder", { name: "Monthly", color: "#3b82f6" }, "Create");
+    expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.create), { projectId: "project_1", parentId: "f1", visibility: "team", name: "Monthly", color: "#3b82f6" });
 
     openMenu("Actions for Weekly");
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename…" }));
-    await nameFolder("Rename folder", "Daily", "Rename");
-    expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.rename), { folderId: "f2", name: "Daily" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit…" }));
+    await saveFolder("Edit folder", { name: "Daily" }, "Save");
+    // Only what changed is sent, so a teammate's change to the other one stays.
+    expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.update), { folderId: "f2", name: "Daily" });
+    openMenu("Actions for Weekly");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit…" }));
+    await saveFolder("Edit folder", { color: "No color" }, "Save");
+    expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.update), { folderId: "f2", color: null });
 
     // Closed before the answer, a refusal still says so.
     let refuse: (error: Error) => void = () => {};

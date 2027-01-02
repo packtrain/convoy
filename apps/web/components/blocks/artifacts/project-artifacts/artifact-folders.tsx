@@ -2,11 +2,13 @@
 
 import { useEffect, useRef, useState, type FormEvent, type HTMLAttributes } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { Copy, Folder, FolderInput, Link2, Lock, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Copy, FolderInput, Link2, Lock, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { DropTarget } from "@/components/blocks/artifacts/artifact-move";
+import { FolderIcon } from "@/components/blocks/artifacts/folder-icon";
+import { ColorPicker } from "@/components/custom/color-picker";
 import { PageBreadcrumb, type PageBreadcrumbParent } from "@/components/custom/page-breadcrumb";
 import { TooltipExt } from "@/components/custom/tooltip-ext";
 import {
@@ -21,7 +23,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -61,14 +63,13 @@ export async function copyId(id: string, label: "Artifact" | "Folder") {
   }
 }
 
+const PRIVATE_NOTE = "Private: only you and your agents";
+const lockIcon = <Lock className="size-3 shrink-0 text-muted-foreground" aria-label="Private" />;
+
 /** The mark of a private folder or file. */
 export function PrivateLock({ visibility }: { visibility: ArtifactFolder["visibility"] | undefined }) {
   if (visibility !== "private") return null;
-  return (
-    <TooltipExt content="Private: only you and your agents">
-      <Lock className="size-3 shrink-0 text-muted-foreground" aria-label="Private" />
-    </TooltipExt>
-  );
+  return <TooltipExt content={PRIVATE_NOTE}>{lockIcon}</TooltipExt>;
 }
 
 /** On a private folder's edge while a drag is over it: a drop has no confirm, so the target says who will see the file. */
@@ -165,11 +166,12 @@ function FolderOrigin({ folder, distinction }: { folder: ArtifactFolder; distinc
         )}
         {distinction ?? DAY.format(folder.createdAt)}
       </span>
+      {folder.visibility === "private" && <span className="block opacity-80">{PRIVATE_NOTE}</span>}
     </>
   );
 }
 
-/** One folder: a short card in the grid, a row in the list. It takes drops. Rename, Move and Delete are null for viewers, who can't drag it either. */
+/** One folder: a short card in the grid, a row in the list. It takes drops. Edit, Move and Delete are null for viewers, who can't drag it either. */
 export function FolderItem({
   folder,
   distinction,
@@ -177,18 +179,18 @@ export function FolderItem({
   link,
   drop,
   dragProps,
-  onRename,
+  onEdit,
   onMove,
   onDelete,
 }: {
   folder: ArtifactFolder;
-  /** When it was made, for a folder that shares its name with one beside it. In the tooltip and the accessible name only. */
+  /** When it was made, for a folder that shares its name with one beside it. In the tooltip, the menu and the accessible names only. */
   distinction: string | undefined;
   layout: "grid" | "list";
   link: RouteTarget;
   drop: DropTarget;
   dragProps: DragProps;
-  onRename: (() => void) | null;
+  onEdit: (() => void) | null;
   onMove: (() => void) | null;
   onDelete: (() => void) | null;
 }) {
@@ -202,11 +204,11 @@ export function FolderItem({
         "group relative",
         isGrid ? "rounded-xl" : "transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50",
         // The card's background would cover an inset ring.
-        drop.isOver && (isGrid ? "ring-2 ring-ring" : "bg-accent ring-2 ring-ring ring-inset")
+        drop.isOver && (isGrid ? "ring-2 ring-ring" : "bg-accent ring-2 ring-ring ring-inset [--folder-max-l:0.59]")
       )}
     >
-      {/* Gone as soon as the pointer leaves, so it isn't in the way of the folders around it. */}
-      <Tooltip disableHoverableContent>
+      {/* The delay keeps it, and its members query, away while the pointer passes over folders. Gone as soon as the pointer leaves. */}
+      <Tooltip delayDuration={300} disableHoverableContent>
         <TooltipTrigger asChild>
           <AppLink
             href={link}
@@ -220,18 +222,16 @@ export function FolderItem({
                 : "gap-3 pl-4"
             )}
           >
-            <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <FolderIcon color={folder.color} />
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="min-w-0 truncate text-sm font-medium">{folder.name}</span>
-              {/* The lock has its own tooltip, which the folder's would replace. */}
-              <span className="flex shrink-0 empty:hidden" onPointerMove={(event) => event.stopPropagation()}>
-                <PrivateLock visibility={folder.visibility} />
-              </span>
+              {/* No tooltip of its own: it and the folder's would close each other. */}
+              {folder.visibility === "private" && lockIcon}
             </span>
           </AppLink>
         </TooltipTrigger>
-        {/* The delay keeps it out of sight while the pointer passes over folders. One width, so a name that arrives moves nothing. */}
-        <TooltipContent side="bottom" align="start" className="w-72 data-closed:hidden data-[state=delayed-open]:fill-mode-backwards data-[state=delayed-open]:delay-300">
+        {/* One width, so a name that arrives moves nothing. */}
+        <TooltipContent side="bottom" align="start" className="w-72 data-closed:hidden">
           <FolderOrigin folder={folder} distinction={distinction} />
         </TooltipContent>
       </Tooltip>
@@ -241,16 +241,18 @@ export function FolderItem({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={`Actions for ${folder.name}`}
+            aria-label={`Actions for ${folder.name}${distinction ? `, created ${distinction}` : ""}`}
             className={cn("absolute top-1/2 -translate-y-1/2 text-muted-foreground", isGrid ? "right-2" : "right-3", !isMenuOpen && HOVER_ONLY)}
           >
             <MoreHorizontal />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-48">
-          {onRename ? (
-            <DropdownMenuItem onSelect={onRename}>
-              <Pencil /> Rename…
+          {/* Touch opens no tooltip, so this tells namesakes apart. */}
+          {distinction ? <DropdownMenuLabel className="font-normal wrap-anywhere">Created {distinction}</DropdownMenuLabel> : null}
+          {onEdit ? (
+            <DropdownMenuItem onSelect={onEdit}>
+              <Pencil /> Edit…
             </DropdownMenuItem>
           ) : null}
           {onMove ? (
@@ -278,38 +280,41 @@ export function FolderItem({
   );
 }
 
-/** What the page's folder dialog does: names a new folder in `parentId` (the root without one), which then has the same visibility, renames one, or deletes one. */
+/** What the page's folder dialog does: creates a folder in `parentId` (the root without one), which then has the same visibility, edits one, or deletes one. */
 export type FolderDialogTarget =
   | { kind: "create"; projectId: Id<"projects">; parentId?: Id<"artifactFolders">; visibility: ArtifactFolder["visibility"] }
-  | { kind: "rename"; folder: ArtifactFolder }
+  | { kind: "edit"; folder: ArtifactFolder }
   | { kind: "delete"; folder: ArtifactFolder };
 
-/** Mounted while a target is set, so each opening starts from its own name. */
+/** Mounted while a target is set, so each opening starts from its own name and color. */
 export function FolderDialog({ target, onCreated, onClose }: { target: FolderDialogTarget; onCreated: (folderId: Id<"artifactFolders">) => void; onClose: () => void }) {
-  return target.kind === "delete" ? <DeleteFolderDialog folder={target.folder} onClose={onClose} /> : <FolderNameDialog target={target} onCreated={onCreated} onClose={onClose} />;
+  return target.kind === "delete" ? <DeleteFolderDialog folder={target.folder} onClose={onClose} /> : <FolderFormDialog target={target} onCreated={onCreated} onClose={onClose} />;
 }
 
-function FolderNameDialog({ target, onCreated, onClose }: { target: Exclude<FolderDialogTarget, { kind: "delete" }>; onCreated: (folderId: Id<"artifactFolders">) => void; onClose: () => void }) {
+function FolderFormDialog({ target, onCreated, onClose }: { target: Exclude<FolderDialogTarget, { kind: "delete" }>; onCreated: (folderId: Id<"artifactFolders">) => void; onClose: () => void }) {
   const createFolder = useMutation(api.artifacts.artifactFolders.create);
-  const renameFolder = useMutation(api.artifacts.artifactFolders.rename);
-  const currentName = target.kind === "create" ? "" : target.folder.name;
-  const [name, setName] = useState(currentName);
+  const updateFolder = useMutation(api.artifacts.artifactFolders.update);
+  const current = target.kind === "create" ? { name: "", color: null } : { name: target.folder.name, color: target.folder.color ?? null };
+  const [name, setName] = useState(current.name);
+  const [color, setColor] = useState<string | null>(current.color);
   const [isSaving, setIsSaving] = useState(false);
   const trimmed = name.trim();
-  const isInvalid = trimmed === "" || trimmed === currentName;
+  // Only what the user changes is sent, so a teammate's change to the other one stays.
+  const changes = { ...(trimmed !== current.name && { name: trimmed }), ...(color !== current.color && { color }) };
+  const isInvalid = trimmed === "" || Object.keys(changes).length === 0;
   const isNewPrivate = target.kind === "create" && target.visibility === "private";
   const copy =
     target.kind === "create"
       ? { title: isNewPrivate ? "New private folder" : "New folder", action: "Create", done: "Folder created", failure: "Could not create the folder" }
-      : { title: "Rename folder", action: "Rename", done: "Folder renamed", failure: "Could not rename the folder" };
+      : { title: "Edit folder", action: "Save", done: "Folder updated", failure: "Could not update the folder" };
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (isInvalid || isSaving) return;
     setIsSaving(true);
     try {
-      if (target.kind === "create") onCreated(await createFolder({ projectId: target.projectId, parentId: target.parentId, visibility: target.visibility, name: trimmed }));
-      else await renameFolder({ folderId: target.folder._id, name: trimmed });
+      if (target.kind === "create") onCreated(await createFolder({ projectId: target.projectId, parentId: target.parentId, visibility: target.visibility, name: trimmed, ...(color && { color }) }));
+      else await updateFolder({ folderId: target.folder._id, ...changes });
       toast.success(copy.done);
       onClose();
     } catch (error) {
@@ -327,7 +332,8 @@ function FolderNameDialog({ target, onCreated, onClose }: { target: Exclude<Fold
             <DialogTitle>{copy.title}</DialogTitle>
             {isNewPrivate ? <DialogDescription>Only you and your agents can see it and what is in it.</DialogDescription> : null}
           </DialogHeader>
-          <div className="py-4">
+          <div className="flex gap-2 py-4">
+            <ColorPicker value={color} onChange={setColor} palette="extended" disabled={isSaving} triggerClassName="shrink-0" triggerAriaLabel="Folder color" />
             <Input
               aria-label="Folder name"
               placeholder="Folder name"

@@ -4,6 +4,7 @@ import type { Id } from "../_generated/dataModel";
 import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { ensure } from "../lib/shared/ensure";
+import { buildPatch, clearable, mapDefined } from "../lib/shared/patch";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { errors } from "./errors";
 import {
@@ -17,9 +18,10 @@ import {
   listVisibleArtifactFolders,
   moveArtifactFolder,
   normalizeArtifactFolderId,
-  renameArtifactFolder,
+  updateArtifactFolder,
+  type ArtifactFolderPatch,
 } from "./lib/artifactFoldersRepo";
-import { normalizeArtifactFolderName } from "./lib/normalize";
+import { normalizeArtifactFolderName, validateArtifactFolderColor } from "./lib/normalize";
 import { requireArtifactFolderIn, requireWritableArtifactFolder } from "./lib/permissions";
 import {
   artifactFolderRefValidator,
@@ -82,6 +84,7 @@ export const create = mutation({
     projectId: v.id("projects"),
     parentId: v.optional(v.id("artifactFolders")),
     name: v.string(),
+    color: v.optional(v.string()),
     /** Default: the parent's, or `team` at the root. Another one than the parent's is rejected. */
     visibility: v.optional(artifactVisibilityValidator),
     apiKey: v.optional(v.string()),
@@ -92,20 +95,31 @@ export const create = mutation({
     await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.TASK_UPDATE);
     const parent = args.parentId ? await requireArtifactFolderIn(ctx, args.projectId, args.parentId, user._id) : null;
     const name = normalizeArtifactFolderName(args.name);
+    const color = mapDefined(args.color, validateArtifactFolderColor);
     const visibility = args.visibility ?? parent?.visibility ?? "team";
     if (parent) ensure(visibility).eq(parent.visibility, errors.ARTIFACT_FOLDER_VISIBILITY);
     const place = { projectId: args.projectId, parentId: args.parentId, visibility };
     await requireRoomForFolder(ctx, { ...place, userId: user._id });
-    return insertArtifactFolder(ctx, { ...place, name }, user._id);
+    return insertArtifactFolder(ctx, { ...place, name, color }, user._id);
   },
 });
 
-export const rename = mutation({
-  args: { folderId: v.id("artifactFolders"), name: v.string(), apiKey: v.optional(v.string()) },
+/** Renames and/or recolors a folder; `color: null` clears it. */
+export const update = mutation({
+  args: {
+    folderId: v.id("artifactFolders"),
+    name: v.optional(v.string()),
+    color: v.optional(v.union(v.string(), v.null())),
+    apiKey: v.optional(v.string()),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { user, folder } = await requireWritableArtifactFolder(ctx, args.folderId, args.apiKey);
-    await renameArtifactFolder(ctx, folder._id, normalizeArtifactFolderName(args.name), user._id);
+    const patch = buildPatch<ArtifactFolderPatch>({
+      name: mapDefined(args.name, normalizeArtifactFolderName),
+      color: clearable(args.color, validateArtifactFolderColor),
+    });
+    if (Object.keys(patch).length > 0) await updateArtifactFolder(ctx, folder._id, patch, user._id);
     return null;
   },
 });

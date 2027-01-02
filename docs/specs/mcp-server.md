@@ -485,7 +485,7 @@ names and arguments keep "project".
 | `delete_artifact` | Delete an artifact | No |
 | `list_artifact_folders` | List the project's artifact folders in `parentId`, or at the root | Yes* |
 | `create_artifact_folder` | Create a folder for project artifacts, in `parentId` or at the root, where `visibility` can make it private | Yes* |
-| `update_artifact_folder` | Rename an artifact folder | No |
+| `update_artifact_folder` | Rename an artifact folder or change its color | No |
 | `move_artifact_folder` | Move an artifact folder into another one, or to the root | No |
 | `delete_artifact_folder` | Delete an empty artifact folder | No |
 | `list_artifact_comments` | List an artifact's comment threads | No |
@@ -1498,9 +1498,9 @@ project artifact sent to the project stays private. See
 
 | Tool | Params | Returns |
 |------|--------|---------|
-| `list_artifact_folders` | `parentId?`, `projectId?` | The folders directly in `parentId` (absent: the root), by name, each with `_id`, `name`, `parentId`, `visibility`. Other members' private folders are left out |
-| `create_artifact_folder` | `name`, `parentId?`, `visibility?`, `projectId?` | `{ folderId }`; an error for a `visibility` other than the parent's |
-| `update_artifact_folder` | `folderId`, `name` | `null` |
+| `list_artifact_folders` | `parentId?`, `projectId?` | The folders directly in `parentId` (absent: the root), by name, each with `_id`, `name`, `parentId`, `visibility`, `color`. Other members' private folders are left out |
+| `create_artifact_folder` | `name`, `parentId?`, `visibility?`, `color?`, `projectId?` | `{ folderId }`; an error for a `visibility` other than the parent's |
+| `update_artifact_folder` | `folderId`, `name?`, `color?` (null clears it) | `null`; invalid without `name` or `color` |
 | `move_artifact_folder` | `folderId`, `parentId` (null: the root) | `null`; an error for the folder itself or one inside it, and between a Team and a private folder. A missing `parentId` is invalid, not the root |
 | `delete_artifact_folder` | `folderId` | `null`; an error while the folder holds a folder or an artifact. Former members' private files move to the root instead |
 

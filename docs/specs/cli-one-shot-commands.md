@@ -52,8 +52,8 @@ Commands covered:
 - `convoy artifacts versions <artifactId>`, `convoy artifacts restore <artifactId> --version <versionId>`
 - `convoy artifacts delete <artifactId>`
 - `convoy artifacts folders list [--parent <folderId>]`
-- `convoy artifacts folders create --name <name> [--parent <folderId>] [--private]`
-- `convoy artifacts folders rename <folderId> --name <name>`
+- `convoy artifacts folders create --name <name> [--parent <folderId>] [--color <hex>] [--private]`
+- `convoy artifacts folders update <folderId> [--name <name>] [--color <hex> | --clear-color]`
 - `convoy artifacts folders move <folderId> (--to-folder <folderId> | --to-root)`
 - `convoy artifacts folders delete <folderId>`
 - `convoy artifacts threads <artifactId>`
@@ -748,16 +748,19 @@ does not repeat". `--limit` takes a whole number from 1.
 
 ### `artifacts folders`
 
-- `list`, `create`, `rename`, `move` and `delete` call `artifacts.artifactFolders.list`,
-  `create`, `rename`, `move` and `remove` ([project-artifacts.md](project-artifacts.md#folders)).
+- `list`, `create`, `update`, `move` and `delete` call `artifacts.artifactFolders.list`,
+  `create`, `update`, `move` and `remove` ([project-artifacts.md](project-artifacts.md#folders)).
 - `list` and `create` use the project (`--project`, else the configured one);
   `--parent <folderId>` is the folder to look or create in, else the root.
   A missing folder fails with "Folder not found", here and in `artifacts list --folder`.
-- `create --private` makes a private folder. `list` text output ends a private
-  folder's line with `private`; `--json` has each folder's `visibility`.
+- `create --private` makes a private folder. `list` text output marks a private
+  folder with `private` and ends a colored one's line with its color; `--json`
+  has each folder's `visibility` and `color`.
+- `update` needs at least one of `--name`, `--color` and `--clear-color`. The
+  last two exclude each other; `--clear-color` sends `null`.
 - `move` needs exactly one of `--to-folder` and `--to-root`, so a forgotten
   target never means the root.
-- JSON output: `list` the folders, `create` and `rename` `{ folderId }`,
+- JSON output: `list` the folders, `create` and `update` `{ folderId }`,
   `move` `{ folderId, parentId }` (null for the root),
   `delete` `{ folderId, deleted }`.
 

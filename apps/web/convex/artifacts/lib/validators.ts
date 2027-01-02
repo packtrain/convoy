@@ -65,6 +65,7 @@ export const taskArtifactSummaryValidator = v.object({
   folderId: v.optional(v.id("artifactFolders")),
   /** Search results only: they come from every folder. Absent at the root. */
   folderName: v.optional(v.string()),
+  folderColor: v.optional(v.string()),
   visibility: v.optional(artifactVisibilityValidator),
   name: v.string(),
   fileName: v.string(),
@@ -123,6 +124,7 @@ export const artifactFolderValidator = v.object({
   parentId: v.optional(v.id("artifactFolders")),
   visibility: artifactVisibilityValidator,
   name: v.string(),
+  color: v.optional(v.string()),
   createdBy: v.id("users"),
   updatedBy: v.id("users"),
   createdAt: v.number(),

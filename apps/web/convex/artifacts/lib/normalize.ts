@@ -1,4 +1,5 @@
 import { ConvexError } from "convex/values";
+import { EXTENDED_COLOR_PALETTE } from "@/lib/colors/palette";
 import { artifactContentCodec } from "../../lib/contracts/taskDescription";
 import { dataImageSources } from "../../lib/contracts/artifactImages";
 import { ensure } from "../../lib/shared/ensure";
@@ -22,6 +23,11 @@ export const normalizeArtifactName = (rawName: string) => normalizeName(rawName,
 
 export const normalizeArtifactFolderName = (rawName: string) =>
   normalizeName(rawName, errors.ARTIFACT_FOLDER_NAME_REQUIRED, errors.artifactFolderNameTooLong);
+
+export function validateArtifactFolderColor(color: string): string {
+  ensure(EXTENDED_COLOR_PALETTE.some((supported) => supported === color)).isTrue(errors.ARTIFACT_FOLDER_COLOR_INVALID);
+  return color;
+}
 
 // Every image needs `![`, so Markdown without it skips the parse.
 const dataImagesIn = (markdown: string) => (markdown.includes("![") ? dataImageSources(artifactContentCodec().parse(markdown)) : []);

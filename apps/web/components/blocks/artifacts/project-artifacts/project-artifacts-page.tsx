@@ -49,6 +49,7 @@ import { copyArtifactLink } from "@/lib/artifacts/share-link";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { cn } from "@/lib/utils";
 import { DeleteArtifactDialog } from "@/components/blocks/artifacts/delete-artifact-dialog";
+import { FolderIcon } from "@/components/blocks/artifacts/folder-icon";
 import { copyId, FolderBreadcrumb, FolderDialog, FolderItem, HOVER_ONLY, PrivateLock, type ArtifactFolder, type DragProps, type FolderDialogTarget } from "./artifact-folders";
 
 const PAGE_SIZE = 40;
@@ -337,7 +338,7 @@ export function ProjectArtifactsPage() {
       drop={moveDrops.dropTarget({ ...toDestination(folder), distinction: distinctions.get(folder._id) })}
       dragProps={dragProps({ kind: "folder", resourceId: folder._id, name: folder.name, folderId: folder.parentId ?? null, onlyInto: folder.visibility })}
       onMove={canMove ? () => setMoveTarget({ kind: "folder", id: folder._id, name: folder.name, folderId: folder.parentId ?? null, onlyInto: folder.visibility }) : null}
-      onRename={canMove ? () => setFolderDialog({ kind: "rename", folder }) : null}
+      onEdit={canMove ? () => setFolderDialog({ kind: "edit", folder }) : null}
       onDelete={canMove ? () => setFolderDialog({ kind: "delete", folder }) : null}
     />
   );
@@ -729,11 +730,11 @@ function ArtifactActions({
   );
 }
 
-function ItemLocation({ name, className }: { name: string | undefined; className?: string }) {
+function ItemLocation({ name, color, className }: { name: string | undefined; color: string | undefined; className?: string }) {
   if (name === undefined) return null;
   return (
     <span title={name} className={cn("flex min-w-0 items-center gap-1 text-xs text-muted-foreground", className)}>
-      <Folder className="size-3 shrink-0" aria-hidden="true" />
+      <FolderIcon color={color} className="size-3" />
       <span className="truncate">{name}</span>
     </span>
   );
@@ -758,7 +759,7 @@ function ArtifactCard({ artifact, location, pin, onMove, onDelete, dragProps, hr
         <span title={artifact.name} className="mt-2.5 line-clamp-2 text-sm font-medium wrap-anywhere">
           {artifact.name}
         </span>
-        <ItemLocation name={location} className="mt-0.5" />
+        <ItemLocation name={location} color={artifact.folderColor} className="mt-0.5" />
         <span className="mt-0.5 text-xs text-muted-foreground">{updatedLabel(artifact.updatedAt)}</span>
         {artifact.preview ? (
           <p className="mt-2.5 min-h-0 flex-1 overflow-hidden text-xs whitespace-pre-line text-muted-foreground mask-b-from-60%">{artifact.preview}</p>
@@ -786,7 +787,7 @@ function ArtifactRow({ artifact, location, pin, onMove, onDelete, dragProps, hre
             <TypeBadge contentType={artifact.contentType} />
             <PrivateLock visibility={artifact.visibility} />
           </span>
-          <ItemLocation name={location} className="sm:max-w-48 sm:shrink-0" />
+          <ItemLocation name={location} color={artifact.folderColor} className="sm:max-w-48 sm:shrink-0" />
         </span>
       </AppLink>
       <ArtifactActions artifact={artifact} link={href} pin={pin} onMove={onMove} onDelete={onDelete} time={artifact.updatedAt} className="absolute top-1/2 right-3 -translate-y-1/2" />

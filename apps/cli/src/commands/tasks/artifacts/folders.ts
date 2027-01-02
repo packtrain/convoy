@@ -8,6 +8,7 @@ import type { ConvoyClient } from "../../../lib/config/index.js";
 import { parseId } from "../../../lib/id.js";
 import { runOneShotCommand } from "../../../lib/one-shot-command.js";
 import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../../lib/output.js";
+import { parseOptionalNonEmptyString } from "../../../lib/parsers.js";
 import { resolveProjectFromCommand } from "../../../lib/project-resolution.js";
 import { plain } from "../../tui/formatters.js";
 
@@ -43,7 +44,7 @@ const listCommand = addGlobalOptions(
     printOutput(resolveOutputMode(options), folders, (value) => {
       console.log(chalk.bold(options.parent ? `\nFolders in ${options.parent}` : "\nFolders"));
       if (value.length === 0) console.log("  (none)");
-      for (const folder of value) console.log(`  - ${plain(folder.name)} (${folder._id})${folder.visibility === "private" ? " private" : ""}`);
+      for (const folder of value) console.log(`  - ${plain(folder.name)} (${folder._id})${folder.visibility === "private" ? " private" : ""}${folder.color ? ` ${folder.color}` : ""}`);
       console.log();
     });
   });
@@ -55,17 +56,20 @@ const createCommand = addGlobalOptions(
       .description("Create a folder for project artifacts: Team, which every project member sees, or private. In another folder it has that folder's visibility")
       .requiredOption("--name <name>", "Folder name")
       .option("--parent <folderId>", "Folder to create it in (default: the root)")
+      .option("--color <hex>", "Folder icon color from the extended palette, e.g. '#3b82f6' (default: none)")
       .option("--private", "A folder only you and your agents see, and everything in it. At the root or in another private folder")
       .option("--org <org>", "Organization ID or slug (used with --project alias)")
   )
-).action(async (options: ParentOptions & { name: string; private?: boolean }, cmd: Command) => {
+).action(async (options: ParentOptions & { name: string; color?: string; private?: boolean }, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client, config }) => {
     const parent = parentArgs(options.parent);
+    const color = parseOptionalNonEmptyString(options.color, "Color");
     const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);
     const folderId: string = await client.mutation(api.artifacts.artifactFolders.create, {
       projectId,
       name: options.name,
       ...parent,
+      ...(color !== undefined && { color }),
       ...(options.private && { visibility: "private" as const }),
     });
     printOutput(resolveOutputMode(options), { folderId }, () => {
@@ -76,14 +80,25 @@ const createCommand = addGlobalOptions(
   });
 });
 
-const renameCommand = addGlobalOptions(
-  addOutputOptions(new Command("rename").description("Rename a folder").argument("<folderId>", "Folder ID").requiredOption("--name <name>", "New folder name"))
-).action(async (id: string, options: OutputOptions & { name: string }, cmd: Command) => {
+const updateCommand = addGlobalOptions(
+  addOutputOptions(
+    new Command("update")
+      .description("Rename a folder or change its icon color, for everyone who sees it")
+      .argument("<folderId>", "Folder ID")
+      .option("--name <name>", "New folder name")
+      .option("--color <hex>", "New folder icon color from the extended palette, e.g. '#3b82f6'")
+      .option("--clear-color", "Remove the folder's color")
+  )
+).action(async (id: string, options: OutputOptions & { name?: string; color?: string; clearColor?: boolean }, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client }) => {
     const folderId = parseId<"artifactFolders">(id, "folderId");
-    await client.mutation(api.artifacts.artifactFolders.rename, { folderId, name: options.name });
+    const name = parseOptionalNonEmptyString(options.name, "Name");
+    if (options.clearColor && options.color !== undefined) throw new Error("Pass either --color or --clear-color, not both.");
+    const color = options.clearColor ? null : parseOptionalNonEmptyString(options.color, "Color");
+    if (name === undefined && color === undefined) throw new Error("No updates provided. Pass --name, --color, or --clear-color.");
+    await client.mutation(api.artifacts.artifactFolders.update, { folderId, ...(name !== undefined && { name }), ...(color !== undefined && { color }) });
     printOutput(resolveOutputMode(options), { folderId }, () => {
-      console.log(chalk.green("✓") + " Folder renamed");
+      console.log(chalk.green("✓") + " Folder updated");
       console.log(`  ID: ${folderId}`);
       console.log();
     });
@@ -132,6 +147,6 @@ export const artifactFoldersCommand = new Command("folders")
   .description("Folders of project artifacts")
   .addCommand(listCommand)
   .addCommand(createCommand)
-  .addCommand(renameCommand)
+  .addCommand(updateCommand)
   .addCommand(moveCommand)
   .addCommand(deleteCommand);

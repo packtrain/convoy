@@ -1143,7 +1143,7 @@ Delete an artifact.
 
 List the folders of the project's artifacts directly in `parentId`, or at the
 root without it, by name: the team's and your private ones, each with its
-`visibility`. Folder names can repeat, so the other tools take IDs.
+`visibility` and `color`, if it has one. Folder names can repeat, so the other tools take IDs.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
@@ -1162,15 +1162,18 @@ another folder has that folder's visibility. Returns `{ folderId }`.
 | `name` | `string` | Yes | Up to 120 characters. |
 | `parentId` | `string` | No | Folder to create it in. Omit for the root. |
 | `visibility` | `"private" \| "team"` | No | For a folder at the root; `team` by default. With `parentId`, the call fails unless it matches the parent's. |
+| `color` | enum | No | Icon color from the extended palette. Default: none. |
 
 ### `update_artifact_folder`
 
-Rename a folder.
+Rename a folder or change its icon color, for everyone who sees it. Pass at
+least one of `name` and `color`.
 
-| Argument | Type | Required |
-|---|---|---|
-| `folderId` | `string` | Yes |
-| `name` | `string` | Yes |
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `folderId` | `string` | Yes | |
+| `name` | `string` | No | Up to 120 characters. |
+| `color` | enum \| `null` | No | Icon color from the extended palette, or `null` to clear it. |
 
 ### `move_artifact_folder`
 

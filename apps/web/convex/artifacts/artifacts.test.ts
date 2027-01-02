@@ -194,9 +194,9 @@ describe("artifacts", () => {
         expect(await names({ folderId: null, sort: "createdAt" })).toEqual(["api notes", "Gamma plan", "Alpha report", "Beta plan"]);
         // Name sorts case-insensitively.
         expect(await names({ folderId: null, sort: "name" })).toEqual(["Alpha report", "api notes", "Beta plan", "Gamma plan"]);
-        // The whole project has no index for those two, so it says so instead of returning another order. A search ignores the sort.
+        // A page opened before folders sends those two without a folder. They have no index, so it lists by last update. A search ignores the sort.
         for (const sort of ["createdAt", "name"] as const) {
-          await expect(names({ sort })).rejects.toThrow(errors.ARTIFACT_SORT_NEEDS_FOLDER);
+          expect(await names({ sort })).toEqual(await names({}));
           expect((await names({ sort, search: "plan" })).sort()).toEqual(["Beta plan", "Gamma plan"]);
         }
         expect(await names({ sort: "updatedAt" })).toEqual(await names({}));
