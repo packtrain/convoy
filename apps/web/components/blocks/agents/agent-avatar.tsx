@@ -67,7 +67,11 @@ export function AgentAvatar({
         className={cn("font-medium", agentAvatarTextSizeClasses[size])}
         style={{ backgroundColor: color, color: getAgentAvatarTextColor(color) }}
       >
-        {getAgentInitials(name)}
+        <svg className="size-full fill-current">
+          <text x="50%" y="50%" textAnchor="middle" className="translate-y-[0.5cap]">
+            {getAgentInitials(name)}
+          </text>
+        </svg>
       </AvatarFallback>
     </Avatar>
   );

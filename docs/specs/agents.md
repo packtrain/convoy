@@ -45,7 +45,7 @@ The canonical glossary is `CONTEXT.md`.
 - `appearance` groups visual identity fields:
   - `color`
 - `appearance.color` must be one of the supported extended Agent palette colors.
-- Agent avatar rendering is derived by the UI from the Agent name initials and `appearance.color`.
+- The UI centers the first initial of the Agent name in a circle filled with `appearance.color`.
 - V1 does not store avatar uploads or icon names for Agents.
 - `instructions` is not the product term; use `prompt`.
 - `prompt` is markdown authored through the shared MDX editor. Saving strips
