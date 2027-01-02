@@ -557,6 +557,19 @@ describe("ProjectArtifactsPage", () => {
     expect(breadcrumb.getByRole("button", { name: "Show 3 more folders" })).toBeTruthy();
     expect(breadcrumb.getByRole("heading", { name: "Weekly" })).toBeTruthy();
 
+    // The way up comes first, also above the empty message: the root, then the parent.
+    const wayUp = () => screen.queryAllByRole("link", { name: /^Up to / }).map((link) => [link.getAttribute("aria-label"), link.textContent, link.getAttribute("href")]);
+    const upToBoth = [
+      ["Up to Artifacts, the top level", "Artifacts", "/o/org/WEB/artifacts"],
+      ["Up to Level f4", "Level f4", "/o/org/WEB/artifacts?folder=f4"],
+    ];
+    expect(wayUp()).toEqual(upToBoth);
+    // It is no item of the folder: nothing selects it, and a modifier click stays the browser's.
+    const up = screen.getByRole("link", { name: "Up to Level f4" });
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Actions for/ })).toBeNull();
+    for (const modifier of [{ metaKey: true }, { shiftKey: true }]) expect(fireEvent.click(up, modifier)).toBe(true);
+
     fireEvent.click(within(screen.getByRole("region", { name: "This folder is empty" })).getByRole("button", { name: "New document" }));
     await waitFor(() => expect(createArtifact).toHaveBeenCalledWith({ projectId: "project_1", folderId: "f5", name: "Untitled" }));
     fireEvent.click(within(screen.getByRole("region", { name: "This folder is empty" })).getByRole("button", { name: "New folder" }));
@@ -568,6 +581,8 @@ describe("ProjectArtifactsPage", () => {
     // A modifier click selects it; the second one undoes that.
     for (let click = 0; click < 2; click++) fireEvent.click(screen.getByRole("link", { name: "Weekly, folder, in Reports" }), { metaKey: true });
     expect((screen.getByRole("searchbox", { name: "Search artifacts" }) as HTMLInputElement).value).toBe("week");
+    // Results come from every folder, so nothing is above them.
+    expect(wayUp()).toEqual([]);
     fireEvent.click(screen.getByRole("link", { name: "Weekly, folder, in Reports" }));
     expect((screen.getByRole("searchbox", { name: "Search artifacts" }) as HTMLInputElement).value).toBe("");
     foundFolders = [];
@@ -578,6 +593,12 @@ describe("ProjectArtifactsPage", () => {
     locationSearch = "?folder=f3";
     rerender(<ProjectArtifactsPage />);
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt", folderId: "f3" });
+    // One level down the parent is the root, and the root has nothing above it.
+    for (const [search, path, expected] of [["?folder=f1", folderPath?.slice(0, 1), upToBoth.slice(0, 1)], ["", undefined, []]] as const) {
+      [locationSearch, folderPath] = [search, path];
+      rerender(<ProjectArtifactsPage />);
+      expect(wayUp()).toEqual(expected);
+    }
   });
 
   // The test above changes the folder with nothing open and every query answered.
@@ -640,15 +661,27 @@ describe("ProjectArtifactsPage", () => {
       expect(takes(screen.getByRole("main"), own)).toBe(false);
       expect(takes(screen.getByRole("link", { name: "New, folder" }), own)).toBe(true);
       expect(takes(breadcrumb.getByRole("link", { name: "Reports" }), own)).toBe(true);
+      expect(takes(screen.getByRole("link", { name: "Up to Reports" }), own)).toBe(true);
     }
+    // The breadcrumb names the same folder; only the one under the pointer lights up.
+    const isLit = (link: HTMLElement) => link.parentElement?.className.split(" ").includes("ring-2");
+    expect([screen.getByRole("link", { name: "Up to Reports" }), breadcrumb.getByRole("link", { name: "Reports" })].map(isLit)).toEqual([true, false]);
+    // A link drags its URL unless told not to.
+    expect(screen.getByRole("link", { name: "Up to Reports" }).getAttribute("draggable")).toBe("false");
     expect(takes(old, folder)).toBe(false);
 
     fireEvent.drop(old, { dataTransfer: transfer(file) });
     fireEvent.drop(breadcrumb.getByRole("link", { name: "Artifacts" }), { dataTransfer: transfer(folder) });
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('"Old" moved to Artifacts', withUndo));
+    fireEvent.drop(screen.getByRole("link", { name: "Up to Artifacts, the top level" }), { dataTransfer: transfer(file) });
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('"Runbook" moved to Artifacts', withUndo));
+    fireEvent.drop(screen.getByRole("link", { name: "Up to Reports" }), { dataTransfer: transfer(folder) });
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('"Old" moved to "Reports"', withUndo));
     expect(mutate.mock.calls).toEqual([
       [batchMove, { items: [{ kind: "artifact", id: "a1", expectedTaskId: null, expectedFolderId: "f2" }], taskId: null, folderId: "f3" }],
       [batchMove, { items: [{ kind: "folder", id: "f3", expectedFolderId: "f2" }], taskId: null, folderId: null }],
+      [batchMove, { items: [{ kind: "artifact", id: "a1", expectedTaskId: null, expectedFolderId: "f2" }], taskId: null, folderId: null }],
+      [batchMove, { items: [{ kind: "folder", id: "f3", expectedFolderId: "f2" }], taskId: null, folderId: "f1" }],
     ]);
 
     const fromTask = new Map<string, string>();
@@ -663,6 +696,29 @@ describe("ProjectArtifactsPage", () => {
     expect(takes(screen.getByRole("main"), fromTask)).toBe(true);
     fireEvent.drop(screen.getByRole("main"), { dataTransfer: transfer(fromTask) });
     expect(await screen.findByRole("dialog", { name: 'Move "Spec" to "Weekly"?' })).toBeTruthy();
+
+    // The list starts with the way up too, here with a parent named like the root. Shift + arrow stops at the folder's own items.
+    cleanup();
+    localStorage.setItem("project-artifacts-layout", "list");
+    folderPath = [{ _id: "f1", name: "Artifacts" }, { _id: "f2", name: "Weekly" }];
+    render(<ProjectArtifactsPage />);
+    const main = within(screen.getByRole("main"));
+    const [root, parent, first] = main.getAllByRole("link").filter((link) => !link.closest("nav"));
+    expect([root, parent, first].map((link) => [link.getAttribute("aria-label"), link.getAttribute("href")])).toEqual([
+      ["Up to Artifacts, the top level", "/o/org/WEB/artifacts"],
+      ["Up to Artifacts", "/o/org/WEB/artifacts?folder=f1"],
+      ["Old, folder", "/o/org/WEB/artifacts?folder=f3"],
+    ]);
+    for (const [from, key] of [[parent, "ArrowDown"], [first, "ArrowUp"]] as const) {
+      act(() => from.focus());
+      fireEvent.keyDown(from, { key, shiftKey: true });
+      expect(document.activeElement).toBe(from);
+      expect(screen.queryByRole("toolbar", { name: "Selection" })).toBeNull();
+    }
+    fireEvent.keyDown(first, { key: "ArrowDown", shiftKey: true });
+    expect(within(screen.getByRole("toolbar", { name: "Selection" })).getByRole("status").textContent).toBe("2 selected");
+    fireEvent.drop(parent, { dataTransfer: transfer(dragStart(first)) });
+    await waitFor(() => expect(mutate).toHaveBeenLastCalledWith(batchMove, { items: ["f3", "f4"].map((id) => ({ kind: "folder", id, expectedFolderId: "f2" })), taskId: null, folderId: "f1" }));
   });
 
   // Drags need a mouse; this is the other way, from the ... menu.
@@ -1564,6 +1620,17 @@ describe("ProjectArtifactsPage", () => {
     clearLastResolvedValueCacheForTests();
     render(<ProjectArtifactsPage />);
     expect(screen.getByLabelText("Loading folders")).toBeTruthy();
+    cleanup();
+    // In a folder that row also holds the way up, so it waits for the path too.
+    locationSearch = "?folder=f1";
+    folders = [{ _id: "f2", name: "Weekly" }];
+    const { rerender } = render(<ProjectArtifactsPage />);
+    expect(screen.getByLabelText("Loading folders")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Weekly, folder" })).toBeNull();
+    folderPath = [{ _id: "f1", name: "Reports" }];
+    rerender(<ProjectArtifactsPage />);
+    expect(screen.queryByLabelText("Loading folders")).toBeNull();
+    expect(within(screen.getByRole("group", { name: "Folders" })).getAllByRole("link").map((link) => link.textContent)).toEqual(["Artifacts", "Weekly"]);
   });
 
   // A Type filter can read a full page of other types and find no match yet.

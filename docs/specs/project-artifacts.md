@@ -360,7 +360,7 @@ server rejects any other value.
   marks a private folder.
 - **Only the icon is colored**, never the card or row: a full-color outline and
   a light fill. It shows wherever the folder's own icon does: on the Artifacts
-  page in the grid, the list, and the folder name of a search result, in the
+  page in the grid, the list, the [way up](#artifacts-page), and the folder name of a search result, in the
   "Move to…" picker, and in the breadcrumb's "…" menu. The breadcrumb itself has
   no icon. A folder without a color keeps
   the muted outline.
@@ -484,8 +484,8 @@ or with a picker.
   (`expectedFolderId`, `expectedParentId`, null for the root), and the server
   rejects the move if it is somewhere else by now. The CLI and MCP name the
   item by ID and send none.
-- **Drag and drop:** drag a card or row onto a folder, or onto a name in the
-  breadcrumb. It moves at once, with a toast that says where. There is no
+- **Drag and drop:** drag a card or row onto a folder, onto the
+  [way up](#artifacts-page), or onto a name in the breadcrumb. It moves at once, with a toast that says where. There is no
   confirm: a move into a private folder changes who sees a file, but so does
   the header's switch, which has none either. The toast says it: "Now Private:
   …", or "Now Private and unpinned: …". A private folder under the pointer, on
@@ -936,6 +936,25 @@ sidebar's **Artifacts** row sits under Threads.
     link with its icon in the folder's color (OS-3501). It is no drop target of its own:
     like the rest of the header, it takes a task's artifact into the open folder. Phones show
     the root, "…", the parent, and the folder.
+  - **The way up** (OS-3527): inside a folder, the grid and the list start with
+    "Artifacts", the root, and then the parent folder by its own name. One level deep the
+    parent is the root, so only "Artifacts" shows. At the root nothing does.
+    - They have the size and grid of folder cards and rows, with an up arrow in the
+      icon, muted text, and no card background. The parent keeps its color and its lock.
+      The tooltip and accessible name say "Up to Design", and for the root "Up to
+      Artifacts, the top level", since a folder can be named "Artifacts" too. The root is
+      always first.
+    - A click opens the folder. A drop moves there as a drop on its name in the
+      breadcrumb does, with the same rules, notes, and Undo. Of the two, only the one
+      under the pointer lights up.
+    - They are no items of the folder: no checkbox, no `...` menu, no drag, and
+      [selecting](#selecting-several) leaves them out. A modifier click stays the browser's.
+    - They stay while a Type or Owner filter is on, and above "This folder is empty".
+      Search results come from every folder, so there they don't show. Viewers see them too.
+    - They come from the path the breadcrumb already reads, so they add no query. Folders
+      wait for that path, and until then the grid shows a row of folder card skeletons.
+    - No CLI command or MCP tool: it is a visual change, and both can already move to a
+      parent or the root.
   - New document, Private document, and Upload create in the open folder.
     **New folder** is in the same menu, and at the root **Private folder**. In a
     private folder everything new is private, so Private document is left out.

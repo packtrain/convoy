@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type HTMLAttributes } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { Copy, FolderInput, Link2, Lock, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Copy, FolderInput, FolderUp, Link2, Lock, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -51,6 +51,18 @@ const MENU_ROOM = {
   grid: { open: "pr-10", closed: "pr-10 [@media(hover:hover)]:pr-3.5 group-hover:pr-10 group-focus-within:pr-10" },
   list: { open: "pr-12", closed: "pr-12 [@media(hover:hover)]:pr-4 group-hover:pr-12 group-focus-within:pr-12" },
 } as const;
+// The link that fills a card or row. One height and frame for folders and the way up.
+const ITEM_LINK = {
+  grid: "flex h-full items-center gap-2 rounded-xl border edge-quiet py-3 pl-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+  list: "flex items-center gap-3 py-3 pl-4",
+} as const;
+const itemFrame = (layout: keyof typeof ITEM_LINK, isOver: boolean) =>
+  cn(
+    "group relative",
+    layout === "grid" ? "rounded-xl" : "transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50",
+    // The card's background would cover an inset ring.
+    isOver && (layout === "grid" ? "ring-2 ring-ring" : "bg-accent ring-2 ring-ring ring-inset [--folder-max-l:0.59]")
+  );
 
 export async function copyId(id: string, label: "Artifact" | "Folder") {
   try {
@@ -273,13 +285,7 @@ export function FolderItem({
       {...drop.dropProps}
       {...dragProps}
       data-item-id={folder._id}
-      className={cn(
-        "group relative",
-        isGrid ? "rounded-xl" : "transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50",
-        !isGrid && select?.isSelected && SELECTED_ITEM.list,
-        // The card's background would cover an inset ring.
-        drop.isOver && (isGrid ? "ring-2 ring-ring" : "bg-accent ring-2 ring-ring ring-inset [--folder-max-l:0.59]")
-      )}
+      className={cn(itemFrame(layout, drop.isOver), !isGrid && select?.isSelected && SELECTED_ITEM.list)}
     >
       {/* The delay keeps it, and its members query, away while the pointer passes over folders. Gone as soon as the pointer leaves. */}
       {/* A tap focuses the link, which would open it on touch. */}
@@ -294,14 +300,7 @@ export function FolderItem({
               selectProps.onClick?.(event);
               if (shouldHandleInPlaceNavigation(event)) onOpen?.();
             }}
-            className={cn(
-              "flex items-center py-3",
-              MENU_ROOM[layout][isMenuOpen ? "open" : "closed"],
-              isGrid
-                ? "h-full gap-2 rounded-xl border edge-quiet bg-card pl-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                : "gap-3 pl-4",
-              isGrid && select?.isSelected && SELECTED_ITEM.grid
-            )}
+            className={cn(ITEM_LINK[layout], MENU_ROOM[layout][isMenuOpen ? "open" : "closed"], isGrid && "bg-card", isGrid && select?.isSelected && SELECTED_ITEM.grid)}
           >
             <FolderIcon color={folder.color} className={iconUnderCheckbox(select) || undefined} />
             {/* A row puts the location under the name on phones, as a file's does. */}
@@ -364,6 +363,31 @@ export function FolderItem({
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
+    </div>
+  );
+}
+
+/** The way up, before an open folder's own folders: the root (null) or the parent. It opens and takes drops; it is no item, so nothing selects, drags or edits it. */
+export function UpItem({ folder, layout, link, drop }: { folder: FolderPath[number] | null; layout: "grid" | "list"; link: RouteTarget; drop: DropTarget }) {
+  const isGrid = layout === "grid";
+  const name = folder?.name ?? ROOT_NAME;
+  // A folder can be named "Artifacts" too.
+  const label = folder ? `Up to ${name}` : `Up to ${name}, the top level`;
+  return (
+    <div {...drop.dropProps} className={itemFrame(layout, drop.isOver)}>
+      {/* A link drags its URL by default. */}
+      <AppLink
+        href={link}
+        draggable={false}
+        title={label}
+        aria-label={folder?.visibility === "private" ? `${label}, private folder` : label}
+        className={cn(ITEM_LINK[layout], isGrid ? "pr-3.5" : "pr-4")}
+      >
+        <FolderIcon icon={FolderUp} color={folder?.color} />
+        <span className={cn("min-w-0 truncate text-sm group-hover:text-foreground", !drop.isOver && "text-muted-foreground")}>{name}</span>
+        {folder?.visibility === "private" && lockIcon}
+      </AppLink>
+      {folder ? <PrivateDropNote visibility={folder.visibility} drop={drop} className={cn("top-[calc(100%-0.75rem)] left-3", isGrid && "max-w-[calc(100%+1rem)]")} /> : null}
     </div>
   );
 }

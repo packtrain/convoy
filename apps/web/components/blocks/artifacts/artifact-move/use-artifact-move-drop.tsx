@@ -75,9 +75,9 @@ export function useArtifactMoveDrops({ projectId, scope, onMoved }: { projectId:
     setIsOpen(false);
   }
 
-  /** With `tasksOnly` a folder leaves the project's own items alone. */
-  const dropTarget = (to: MoveTo, { tasksOnly = false } = {}): DropTarget => {
-    const key = targetKey(to);
+  /** With `tasksOnly` a folder leaves the project's own items alone. `area` tells apart two targets for one place, so only the one under the pointer lights up. */
+  const dropTarget = (to: MoveTo, { tasksOnly = false, area = "" } = {}): DropTarget => {
+    const key = area + targetKey(to);
     const folder = folderOf(to);
     const into = folder?.folderId ? { id: folder.folderId, kind: folder.isPrivate ? ("private" as const) : ("team" as const) } : null;
     const isMovable = (dataTransfer: DataTransfer) => projectId !== undefined && dragHasArtifactForProject(dataTransfer, projectId, taskOf(to) ? "project" : "task");

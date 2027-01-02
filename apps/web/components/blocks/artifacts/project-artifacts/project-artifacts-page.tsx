@@ -52,7 +52,7 @@ import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context"
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { DeleteArtifactDialog } from "@/components/blocks/artifacts/delete-artifact-dialog";
-import { copyId, FolderBreadcrumb, FolderDialog, FolderItem, HOVER_ONLY, ItemLocation, PrivateLock, type ArtifactFolder, type DragProps, type FolderDialogTarget } from "./artifact-folders";
+import { copyId, FolderBreadcrumb, FolderDialog, FolderItem, HOVER_ONLY, ItemLocation, PrivateLock, type ArtifactFolder, type DragProps, type FolderDialogTarget, UpItem } from "./artifact-folders";
 import { ArtifactSelectionToolbar, BATCH_LIMIT, deleteLabel, DeleteSelectionDialog, iconUnderCheckbox, ItemCheckbox, type ItemSelect, moveLabel, SELECTED_ITEM, selectLinkProps, SelectMenuItem, setSelectionDragImage, useArtifactSelection } from "./artifact-selection";
 
 const PAGE_SIZE = 40;
@@ -249,7 +249,8 @@ export function ProjectArtifactsPage() {
     value: isPending || !search ? undefined : answer,
   });
   const shown = found?.files ?? files;
-  const shownFolders: ShownFolder[] | undefined = found?.folders ?? folders;
+  // In a folder they wait for the path: the way up goes before them.
+  const shownFolders: ShownFolder[] | undefined = found?.folders ?? (folderParam !== null && !folderPath ? undefined : folders);
 
   const sentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -416,6 +417,20 @@ export function ProjectArtifactsPage() {
   );
   const isLoadingFiles = shownFolders === undefined || shown === undefined || (isPending && shown.length === 0);
   const folderItems = (shownFolders ?? []).map(folderItem);
+  type PathFolder = NonNullable<typeof folderPath>[number];
+  const dropOnto = (folder: PathFolder | null, area?: string) =>
+    moveDrops.dropTarget(folder ? toDestination(folder, folderPath?.slice(0, folderPath.indexOf(folder))) : { folderId: null, folderName: ROOT_NAME }, { area });
+  // The root, then the parent if that is another folder. Search results come from everywhere, so nothing is above them.
+  const wayUp: (PathFolder | null)[] = found || !folderPath || !shownFolders ? [] : [null, ...folderPath.slice(-2, -1)];
+  const upItems = wayUp.map((folder) => (
+    <UpItem
+      key={folder?._id ?? "root"}
+      folder={folder}
+      layout={layout}
+      link={appRoute.projectArtifacts(organizationSlug, projectAlias, folder?._id)}
+      drop={dropOnto(folder)}
+    />
+  ));
   const FileItem = layout === "grid" ? ArtifactCard : ArtifactRow;
   const fileItems = (isLoadingFiles ? [] : shown).map((artifact) => (
     <FileItem
@@ -448,7 +463,7 @@ export function ProjectArtifactsPage() {
             path={folderPath ?? undefined}
             organizationSlug={organizationSlug}
             projectAlias={projectAlias}
-            dropTarget={(folder) => moveDrops.dropTarget(folder ? toDestination(folder, folderPath?.slice(0, folderPath.findIndex(({ _id }) => _id === folder._id))) : { folderId: null, folderName: ROOT_NAME })}
+            dropTarget={(folder) => dropOnto(folder, "breadcrumb")}
           />
         ) : (
           <h1 className="min-w-0 truncate text-sm font-medium">Artifacts</h1>
@@ -523,19 +538,21 @@ export function ProjectArtifactsPage() {
           {search && folderParam !== null ? <p className="mb-3 text-xs text-muted-foreground">Results from all folders</p> : null}
           {/* Files wait for the folders above them, so nothing shifts. The list keeps both in one frame. */}
           {layout === "list" ? (
-            folderItems.length + fileItems.length > 0 ? (
+            upItems.length + folderItems.length + fileItems.length > 0 ? (
               <div className="mb-4 divide-y rounded-lg border edge-quiet">
+                {upItems}
                 {folderItems}
                 {fileItems}
               </div>
             ) : null
-          ) : folderItems.length > 0 ? (
+          ) : upItems.length + folderItems.length > 0 ? (
             <div role="group" aria-label="Folders" className={cn("mb-4", found ? FOUND_FOLDER_GRID : FOLDER_GRID)}>
+              {upItems}
               {folderItems}
             </div>
           ) : null}
-          {/* Only the root: a folder below it often holds none. */}
-          {shownFolders === undefined && folderParam === null && layout === "grid" ? <FoldersSkeleton /> : null}
+          {/* A folder below the root often holds none: then the row is just the way up. */}
+          {shownFolders === undefined && layout === "grid" ? <FoldersSkeleton count={folderParam === null ? 4 : 2} /> : null}
           {isLoadingFiles ? (
             <ArtifactsSkeleton layout={layout} />
           ) : shown.length === 0 && folderItems.length > 0 && type === "all" && owner === "anyone" ? null : shown.length === 0 ? (
@@ -874,10 +891,10 @@ function ArtifactRow({ artifact, location, pin, select, onMove, onDelete, dragPr
 }
 
 /** A row of folder cards at their loaded size. */
-function FoldersSkeleton() {
+function FoldersSkeleton({ count }: { count: number }) {
   return (
     <div className={cn("mb-4", FOLDER_GRID)} aria-label="Loading folders">
-      {Array.from({ length: 4 }, (_, index) => (
+      {Array.from({ length: count }, (_, index) => (
         <div key={index} className="flex items-center gap-2 rounded-xl border edge-quiet bg-card px-3.5 py-3">
           <Skeleton className="size-4 rounded-sm" />
           <Skeleton className="h-5 w-20 rounded-sm" />

@@ -1,14 +1,14 @@
 import type { CSSProperties } from "react";
-import { Folder } from "lucide-react";
+import { Folder, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
  * A folder's own icon: muted, or in the folder's color, whose lightness is limited so that each one shows on a card in both themes
  * (docs/specs/project-artifacts.md#folder-colors). A stroke, since a focused menu item sets the text color of all it holds.
  */
-export function FolderIcon({ color, className }: { color: string | undefined; className?: string }) {
+export function FolderIcon({ color, icon: Icon = Folder, className }: { color: string | undefined; icon?: LucideIcon; className?: string }) {
   return (
-    <Folder
+    <Icon
       aria-hidden="true"
       className={cn(
         "size-4 shrink-0",
