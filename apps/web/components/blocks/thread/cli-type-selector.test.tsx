@@ -256,6 +256,27 @@ describe("CliTypeSelector", () => {
     expect(screen.getByTitle(/^Codex|^GPT|^Default/).textContent).not.toContain("Not logged in");
   });
 
+  // Closest is the login notice above; this one marks model rows, and its runtime is logged in (OS-3488).
+  test("says which models work best with a newer Claude Code, and how to update it (OS-3488)", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const onCliModelChange = vi.fn();
+    const props = { value: "claude-code" as const, cliModel: "default", onChange: vi.fn(), onCliModelChange, allowedCliTypes: ["claude-code" as const] };
+    const { rerender } = render(<CliTypeSelector {...props} availableClis={[{ type: "claude-code", version: "2.1.340" }]} />);
+
+    expect(screen.getAllByText("Works best with Claude Code 2.1.354 or later. This machine has 2.1.340.")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /^Opus 5\.5$/ })).toBeDefined();
+    // The model still runs there, so the row stays selectable.
+    fireEvent.click(screen.getByRole("button", { name: /^Opus 5\.6\s?Works best/ }));
+    expect(onCliModelChange).toHaveBeenLastCalledWith("opus-5-6");
+    fireEvent.click(screen.getByRole("button", { name: /^Copy command\.\s?For the newest models, run claude update, then reconnect this machine\.$/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("claude update"));
+
+    rerender(<CliTypeSelector {...props} availableClis={[{ type: "claude-code", version: "2.1.354" }]} />);
+    expect(screen.queryByText(/Works best with/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /claude update/ })).toBeNull();
+  });
+
   test("marks the closed trigger when the selected runtime is logged out (OS-2654)", () => {
     render(
       <CliTypeSelector

@@ -19,6 +19,18 @@ export function parseKeyedModelValue<Slot extends string>(
   return isKeyName(key) ? { slot, key } : undefined;
 }
 
+/** The first x.y.z in the string, as the CLI's compareVersions reads it; undefined without one. */
+export function parseVersion(raw: string | undefined): number[] | undefined {
+  return raw?.match(/(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number);
+}
+
+/** A missing or malformed version counts as 0.0.0. */
+export function isVersionAtLeast(version: string | undefined, minVersion: string): boolean {
+  const actual = parseVersion(version) ?? [0, 0, 0];
+  const min = parseVersion(minVersion) ?? [0, 0, 0];
+  return (actual.map((n, i) => n - min[i]).find((d) => d !== 0) ?? 0) >= 0;
+}
+
 export function success<T>(value: T): ParseResult<T> {
   return { success: true, value };
 }

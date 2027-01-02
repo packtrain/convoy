@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { AlertTriangle, CheckIcon, ChevronDown, Copy, Info, Star } from "lucide-react";
+import { AlertTriangle, CheckIcon, ChevronDown, CircleArrowUp, Copy, Info, Star } from "lucide-react";
 import { toast } from "sonner";
 import {
   SheetMenu,
@@ -31,6 +31,7 @@ import {
   joinCliModelKey,
   getCliProviderNotice,
   getCliTriggerLabel,
+  getCliUpdateCommand,
   getDefaultCliModel,
   isCliSelectable,
   renderCliIcon,
@@ -302,6 +303,24 @@ export function CliTypeSelector({
         <SheetMenuSeparator />
       </>
     ) : null;
+    const updateCommand = modelOptions.some((option) => option.updateTo) ? getCliUpdateCommand(slug) : undefined;
+    const updateSection = updateCommand ? (
+      <>
+        <SheetMenuItem
+          className="cursor-pointer items-start gap-1.5 text-xs"
+          onSelect={(event) => event.preventDefault()}
+          onClick={() => void navigator.clipboard?.writeText(updateCommand).then(() => toast.success("Update command copied"), () => {})}
+        >
+          <CircleArrowUp aria-hidden className="mt-0.5 size-3.5 text-muted-foreground" />
+          <span className="min-w-0">
+            <span className="sr-only">Copy command. </span>
+            For the newest models, run <code className="font-mono whitespace-nowrap">{updateCommand}</code>, then reconnect this machine.
+          </span>
+          <Copy aria-hidden className="mt-0.5 ml-auto size-3.5 text-muted-foreground" />
+        </SheetMenuItem>
+        <SheetMenuSeparator />
+      </>
+    ) : null;
     const providerSection = providerNotice ? (
       <>
         <SheetMenuLabel id={runtimeNoticeIds(slug).provider} className="text-xs">
@@ -344,6 +363,7 @@ export function CliTypeSelector({
     const renderModelItem = (option: (typeof modelOptions)[number]) => {
       const model = option.value;
       const modelTooltip = getCliModelTooltip(slug, model);
+      const installed = getAvailableCli(availableClis, slug)?.version;
       return (
         <SheetMenuItem
           key={model}
@@ -362,8 +382,13 @@ export function CliTypeSelector({
             onCliModelChange?.(keyedValue(model, activeKey) ?? model);
           }}
         >
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
             <span>{option?.label ?? model}</span>
+            {option.updateTo ? (
+              <span className="w-full text-xs text-muted-foreground">
+                {`Works best with ${CLI_TYPE_MAP[slug]} ${option.updateTo} or later. This machine has ${installed}.`}
+              </span>
+            ) : null}
             {modelTooltip ? (
               <TooltipExt content={modelTooltip}>
                 <span
@@ -661,6 +686,7 @@ export function CliTypeSelector({
     return (
       <>
         {loginSection}
+        {updateSection}
         {providerSection}
         {lastUsedAbove}
         {effortOptions.length > 0 ? (
@@ -819,6 +845,7 @@ export function CliTypeSelector({
             });
             const isLocked = !isAllowedCliType(slug);
             const isDisabled = isLocked || !isAdvertised(slug);
+            const outdated = modelOptions.some((option) => option.updateTo);
             const signedOut = getCliLoginCommand(getAvailableCli(availableClis, slug)) !== undefined;
             const row = (
               <div className="flex w-full items-center justify-between gap-2">
@@ -839,8 +866,8 @@ export function CliTypeSelector({
                   disabled={disabled || isDisabled}
                   triggerClassName={cn(value === slug && "bg-accent/50")}
                   contentDescribedBy={runtimeNoticeDescription(slug)}
-                  // The login line sets its own width (OS-2654).
-                  contentClassName={cn("max-h-[70vh] overflow-y-auto", signedOut ? "w-max min-w-56" : "w-56")}
+                  // The login line sets its own width (OS-2654); version notes wrap to two lines at w-72 (OS-3488).
+                  contentClassName={cn("max-h-[70vh] overflow-y-auto", outdated ? "w-72" : signedOut ? "w-max min-w-56" : "w-56")}
                   trigger={row}
                 >
                   {renderRuntimeOptions(slug, disabled || isDisabled)}

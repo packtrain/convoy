@@ -883,6 +883,26 @@ describe("cli runtime registry", () => {
     expect(options.find((option) => option.value === "opus-4-7")).toBeUndefined();
   });
 
+  // Closest is the test above; it reads labels on one version, and this needs several (OS-3488).
+  test.each([
+    { version: "2.1.354", updates: {} },
+    { version: "2.2.0", updates: {} },
+    { version: "2.1.340", updates: { "sonnet-5-6": "2.1.354", "opus-5-6": "2.1.354" } },
+    {
+      version: "2.1.99",
+      updates: {
+        "sonnet-5-6": "2.1.354", "sonnet-5-5": "2.1.284", "opus-5-6": "2.1.354", "opus-5-5": "2.1.280",
+        "fable-5-2": "2.1.321", "haiku-5-5": "2.1.293",
+      },
+    },
+    { version: "unknown", updates: {} },
+  ])("names the Claude Code version a model works best with on $version (OS-3488)", ({ version, updates }) => {
+    const options = getCliModelOptions({ cliType: "claude-code", availableClis: [{ type: "claude-code", version }] });
+    expect(Object.fromEntries(options.flatMap((option) => (option.updateTo ? [[option.value, option.updateTo]] : [])))).toEqual(updates);
+    // Without a machine there is no version to compare.
+    expect(getCliModelOptions({ cliType: "claude-code" }).some((option) => option.updateTo)).toBe(false);
+  });
+
   test("exposes reasoning-effort catalogs for claude and codex only", () => {
     expect(
       getCliEffortOptions("claude-code").map((option) => option.value),

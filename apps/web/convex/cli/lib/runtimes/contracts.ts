@@ -68,6 +68,8 @@ export type CliRuntimeModelOption = {
   label: string;
   description: string;
   runModel?: string;
+  /** The runtime version the model works best with, set when the machine's is older (OS-3488). */
+  updateTo?: string;
 };
 
 export type CliRuntimeEffortOption = {

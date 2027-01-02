@@ -1,4 +1,4 @@
-import { parseKeyedModelValue } from "../shared/parsing";
+import { isVersionAtLeast, parseKeyedModelValue, parseVersion } from "../shared/parsing";
 import type {
   CliRuntimeModel,
   CliRuntimeModelOption,
@@ -62,6 +62,30 @@ const CLAUDE_CODE_MODEL_DESCRIPTIONS: Record<ClaudeCodeModelSlot, string> = {
   fable: "Next-generation intelligence for long-running agents",
   "haiku-5-5": "Haiku 5.5, fastest model with effort levels and 1M context",
   haiku: "Fastest lightweight model",
+};
+
+/**
+ * The Claude Code version Anthropic recommends for a model; older ones may still run it.
+ * Spec: docs/specs/cli-thread-model-selection.md#recommended-claude-code-version-os-3488
+ */
+const RECOMMENDED_CLAUDE_CODE_VERSIONS: Record<ClaudeCodeModelSlot, string | undefined> = {
+  default: undefined,
+  sonnet: undefined,
+  "sonnet-1m": undefined,
+  "sonnet-5-6": "2.1.354",
+  "sonnet-5-5": "2.1.284",
+  "opus-5-6": "2.1.354",
+  "opus-5-5": "2.1.280",
+  "opus-5": undefined,
+  opus: undefined,
+  "opus-1m": undefined,
+  "opus-4-7": undefined,
+  "opus-4-7-1m": undefined,
+  "fable-5-2": "2.1.321",
+  "fable-5-1": undefined,
+  fable: undefined,
+  "haiku-5-5": "2.1.293",
+  haiku: undefined,
 };
 
 type ProviderModelOptions = Partial<
@@ -287,13 +311,17 @@ function toClaudeModelOption(
   slot: ClaudeCodeModelSlot,
   key: string | undefined,
   provider: ClaudeCodeProvider | undefined,
+  version: string | undefined,
 ): CliRuntimeModelOption {
   const providerModel = getProviderAwareClaudeModel(slot, provider);
+  const recommended = RECOMMENDED_CLAUDE_CODE_VERSIONS[slot];
+  const outdated = recommended !== undefined && parseVersion(version) !== undefined && !isVersionAtLeast(version, recommended);
   return {
     value: key === undefined ? slot : `${slot}@${key}`,
     label: key === undefined ? providerModel.label : `${providerModel.label} · ${key}`,
     description: CLAUDE_CODE_MODEL_DESCRIPTIONS[slot],
     runModel: providerModel.runModel,
+    ...(outdated ? { updateTo: recommended } : {}),
   };
 }
 
@@ -304,7 +332,7 @@ export function getClaudeModelOptions(
   const cli = getClaudeAvailableCli(availableClis);
   const sources = [{ key: undefined, provider: cli?.provider }, ...(cli?.keys ?? []).map((entry) => ({ key: entry.name, provider: entry.provider }))];
   return sources.flatMap(({ key, provider }) =>
-    CLAUDE_CODE_SELECTABLE_MODEL_SLOTS.map((slot) => toClaudeModelOption(slot, key, provider)),
+    CLAUDE_CODE_SELECTABLE_MODEL_SLOTS.map((slot) => toClaudeModelOption(slot, key, provider, cli?.version)),
   );
 }
 
@@ -322,14 +350,14 @@ export function getClaudeModelOption(
   }
 
   const { slot, key } = parsed;
-  return toClaudeModelOption(slot, key, providerOf(key, availableClis));
+  return toClaudeModelOption(slot, key, providerOf(key, availableClis), getClaudeAvailableCli(availableClis)?.version);
 }
 
 /** The slot a reported model id runs as, labeled from the provider catalog that lists it (OS-3133). */
 function getClaudeModelOptionByRunModel(runModel: string): CliRuntimeModelOption | undefined {
   for (const provider of [undefined, ...Object.keys(PROVIDER_MODEL_OPTIONS)] as Array<ClaudeCodeProvider | undefined>) {
     const slot = CLAUDE_CODE_MODEL_SLOTS.find((candidate) => getProviderAwareClaudeModel(candidate, provider).runModel === runModel);
-    if (slot) return toClaudeModelOption(slot, undefined, provider);
+    if (slot) return toClaudeModelOption(slot, undefined, provider, undefined);
   }
   return undefined;
 }

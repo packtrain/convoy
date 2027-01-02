@@ -1,4 +1,5 @@
 import { getCliRuntime, parseAvailableCli } from "../../cli/lib/runtimes/registry";
+import { isVersionAtLeast } from "../../cli/lib/runtimes/shared/parsing";
 import type { AvailableCli } from "../contracts/validators";
 import { jsonError, jsonResponse } from "./responses";
 
@@ -135,20 +136,6 @@ export function validateRegisterScalars(
 // Oldest @useconvoy/cli allowed to register. Bump when a backend API change
 // breaks older CLIs — see docs/specs/cli-minimum-version.md.
 export const MIN_SUPPORTED_CLI_VERSION = "0.183.0";
-
-// Same major/minor/patch semantics as the CLI's compareVersions
-// (apps/cli/src/agent/sdk/versioning/provider-version.ts): first x.y.z in the
-// string, missing or malformed counts as 0.0.0.
-function parseVersion(raw: string | undefined): number[] {
-  const match = raw?.match(/(\d+)\.(\d+)\.(\d+)/);
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : [0, 0, 0];
-}
-
-function isVersionAtLeast(appVersion: string | undefined, minVersion: string): boolean {
-  const actual = parseVersion(appVersion);
-  const min = parseVersion(minVersion);
-  return (actual.map((n, i) => n - min[i]).find((d) => d !== 0) ?? 0) >= 0;
-}
 
 /** Rejects CLIs older than minVersion with 426 — see docs/specs/cli-minimum-version.md. */
 export function checkMinSupportedCliVersion(
