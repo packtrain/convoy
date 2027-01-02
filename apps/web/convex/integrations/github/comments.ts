@@ -4,7 +4,7 @@ import { action, internalMutation, mutation } from "../../_generated/server";
 import { ProjectPermission } from "../../../lib/authz/permissions";
 import { getAuthenticatedAccess } from "../../lib/access/auth";
 import { requireAuthorizedProject } from "../../lib/access/permissions";
-import { isSafeFileName } from "../../lib/shared/strings";
+import { isSafeFileName, trimMarkdown } from "../../lib/shared/strings";
 import { deleteStorageIfOversized, deleteStorageIfUnreferenced, getStorageSize, isStorageClaimed } from "../../lib/storageRepo";
 import { errors } from "./errors";
 import { writeAs } from "./accounts";
@@ -27,7 +27,7 @@ const refused = { refused: errors.COMMENT_REFUSED };
 const target = { projectId: v.id("projects"), repositoryId: v.string(), number: v.number() };
 
 function requireBody(body: string): string {
-  const trimmed = body.trim();
+  const trimmed = trimMarkdown(body);
   if (!trimmed) throw new ConvexError(errors.COMMENT_EMPTY);
   if (trimmed.length > MAX_COMMENT_LENGTH) throw new ConvexError(errors.COMMENT_TOO_LONG);
   return trimmed;
@@ -122,7 +122,7 @@ export const create = action({
     if (files.length > MAX_COMMENT_FILES) throw new ConvexError(errors.COMMENT_TOO_MANY_FILES);
     const storageIds = [...new Set(files)];
     const links = storageIds.length ? await ctx.runMutation(internal.integrations.github.comments.reserveFiles, { projectId: args.projectId, storageIds }) : "";
-    const text = requireBody([body.trim(), links].filter(Boolean).join("\n\n"));
+    const text = requireBody([trimMarkdown(body), links].filter(Boolean).join("\n\n"));
     return writeAs(
       ctx,
       args,

@@ -29,6 +29,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { MessageResponse } from "@/components/ai-elements/message";
+import { trimMarkdown } from "@/convex/lib/shared/strings";
 import { cn } from "@/lib/utils";
 import { CommentAttachments } from "./comment-attachments";
 import type { Comment } from "@/lib/tasks/types";
@@ -97,7 +98,7 @@ export function CommentItem({ comment, onUpdate, onDelete, projectRoute }: Comme
 
     setIsSaving(true);
     try {
-      await onUpdate(comment._id, editContent.trim());
+      await onUpdate(comment._id, trimMarkdown(editContent));
       setIsEditing(false);
     } finally {
       setIsSaving(false);

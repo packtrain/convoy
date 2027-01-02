@@ -1947,8 +1947,11 @@ Slice 6 (OS-2183).
 - **Comments.** `comments.create`, `update`, and `remove` need project view
   and the project's active link, then write as the member:
   `POST /repositories/{id}/issues/{number}/comments`, and `PATCH` or `DELETE`
-  on `/repositories/{id}/issues/comments/{commentId}`. Bodies are trimmed,
-  must not be empty, and hold at most 65,536 characters. A 403, 404, 410, or
+  on `/repositories/{id}/issues/comments/{commentId}`. Blank lines at
+  the start and whitespace at the end are dropped, in the browser too. The
+  first line keeps its indentation, so a code block indented by four spaces
+  stays code (`trimMarkdown`). Bodies must not be empty, and hold at most
+  65,536 characters. A 403, 404, 410, or
   422 from GitHub reads as "GitHub refused this…". GitHub lets anyone with
   write access edit or delete any comment, so `update` and `remove` first read
   the comment and refuse one by another author, or on another PR or issue.
@@ -2291,7 +2294,8 @@ Slice 9 (OS-2186).
   `POST /repositories/{id}/pulls/{number}/reviews` with `commit_id` (the
   displayed head), `event` (`APPROVE`, `REQUEST_CHANGES`, or `COMMENT`),
   `body`, and the inline `comments` (`path`, `line`, `side`, `body`; at most
-  100). Bodies are trimmed and hold at most 65,536 characters. A comment
+  100). Bodies are trimmed as comments are, keeping the first line's
+  indentation, and hold at most 65,536 characters. A comment
   review needs a body or an inline comment, Request changes needs a body, and
   an empty inline comment is refused. GitHub's answer has no inline comments,
   so the action reads the PR's 100 newest review comments and keeps this

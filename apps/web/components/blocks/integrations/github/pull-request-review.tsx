@@ -21,6 +21,7 @@ import { getHotkeyKeycaps } from "@/lib/browser/hotkeys";
 import { readLocalJson, removeLocalValue, writeLocalJson } from "@/lib/browser/local-storage";
 import { showConvexErrorToast } from "@/lib/errors";
 import { isRecord } from "@/lib/type-guards";
+import { trimMarkdown } from "@/convex/lib/shared/strings";
 import { cn } from "@/lib/utils";
 import { QuoteLinesButton } from "@/components/blocks/thread/thread-quotes";
 import { GithubMarkdown } from "./github-markdown";
@@ -548,7 +549,7 @@ function LineCommentEditor({
 }) {
   const [body, setBody] = useState(initial);
   const [running, setRunning] = useState<string | null>(null);
-  const text = body.trim();
+  const text = trimMarkdown(body);
   const buttons = actions(text);
   const run = (action: EditorAction) => {
     setRunning(action.label);

@@ -12,6 +12,11 @@ export function clampChars(value: string, maxChars: number): string {
   return value.slice(0, isHighSurrogate ? maxChars - 1 : maxChars);
 }
 
+/** Trims Markdown, but keeps the first line's indentation: four spaces there start a code block. */
+export function trimMarkdown(text: string): string {
+  return text.trimEnd().replace(/^(?:[^\S\n]*\n)+/, "");
+}
+
 export function countStringOccurrences(content: string, searchString: string): number {
   let count = 0;
   let index = content.indexOf(searchString);

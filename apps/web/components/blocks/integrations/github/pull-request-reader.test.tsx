@@ -1821,10 +1821,11 @@ describe("PullRequestReader reviews (OS-2186)", () => {
     linkedAs("maya");
     submitReview.mockResolvedValue({ review: review("commented"), comments: [posted(81, "Typo")] });
     fireEvent.click(await openDiffConnected());
-    writeLineComment("Typo");
+    // An indented code block keeps its first line's indentation (OS-3490).
+    writeLineComment("\n    typo();\n");
     fireEvent.click(screen.getByRole("button", { name: "Add single comment" }));
     await waitFor(() =>
-      expect(submitReview).toHaveBeenCalledWith({ ...target, headSha: "head-1", event: "comment", body: "", comments: [{ path: "src/search.ts", line: 1, side: "RIGHT", body: "Typo" }] })
+      expect(submitReview).toHaveBeenCalledWith({ ...target, headSha: "head-1", event: "comment", body: "", comments: [{ path: "src/search.ts", line: 1, side: "RIGHT", body: "    typo();" }] })
     );
     await waitFor(() => expect(screen.queryByRole("textbox", { name: "Line comment" })).toBeNull());
     expect(screen.getByText("Typo")).toBeTruthy();

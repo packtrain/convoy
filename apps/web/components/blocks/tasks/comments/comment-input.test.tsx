@@ -104,6 +104,15 @@ describe("CommentInput", () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
+  test("sends an indented code block with its first line's indentation, without the blank lines around it", () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<CommentInput onSubmit={onSubmit} />);
+    const textarea = screen.getByPlaceholderText("Add a comment...");
+    fireEvent.change(textarea, { target: { value: "\n    const a = 1;\n    a++;\n" } });
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledWith("    const a = 1;\n    a++;");
+  });
+
   test("pastes clipboard images into pending attachments", () => {
     const onAddFiles = vi.fn();
     const image = new File(["image-data"], "paste.png", { type: "image/png" });
