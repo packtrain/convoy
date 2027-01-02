@@ -2,10 +2,12 @@
 import { expect, test, describe, vi, beforeEach, afterEach } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { createTestContext, gen } from "../../convex-testing";
+import { createTestContext, gen, setupFakeTimers } from "../../convex-testing";
 import { ACTIVITY_COALESCE_WINDOW_MS } from "./lib/activity/coalesce";
 
 describe("taskActivityLogs", () => {
+  setupFakeTimers();
+
   describe("logActivity", () => {
     test("should create activity log entry", async () => {
       const ctx = createTestContext();
@@ -169,8 +171,7 @@ describe("taskActivityLogs", () => {
         eventType: "created",
       });
 
-      // Small delay to ensure different timestamps
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      vi.setSystemTime(Date.now() + 10);
 
       await t.mutation(internal.tasks.activity.logActivity, {
         taskId: task._id,
@@ -371,7 +372,7 @@ describe("taskActivityLogs", () => {
   describe("integration with task mutations", () => {
     test("should log activity when task is created", async () => {
       const ctx = createTestContext();
-      const { project, asUser } = await ctx.setupProject();
+      const { project, asUser, t } = await ctx.setupProject();
 
       // Create a task through the mutation
       const { taskId } = await asUser.mutation(api.tasks.core.create, {
@@ -384,8 +385,7 @@ describe("taskActivityLogs", () => {
         rank: gen.rank(),
       });
 
-      // Wait for scheduled activity log to be created
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
 
       const result = await asUser.query(api.tasks.activity.listByTask, {
         taskId,
@@ -398,7 +398,7 @@ describe("taskActivityLogs", () => {
 
     test("should log activity when task status is updated", async () => {
       const ctx = createTestContext();
-      const { project, user, asUser } = await ctx.setupProject();
+      const { project, user, asUser, t } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id, { status: "To Do" });
 
       // Update status through the mutation
@@ -407,8 +407,7 @@ describe("taskActivityLogs", () => {
         status: "In Progress",
       });
 
-      // Wait for scheduled activity log to be created
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
 
       const result = await asUser.query(api.tasks.activity.listByTask, {
         taskId: task._id,
@@ -434,32 +433,31 @@ describe("taskActivityLogs", () => {
         id: task._id,
       });
 
-      // Wait for scheduled activity log to be created
-      await new Promise((resolve) => setTimeout(resolve, 200));
-
-      // Query activity logs directly from the database since the task is deleted
-      let foundDeleteLog = false;
+      // Running all timers would also trigger permanent deletion after 30 days.
       await t.run(async (runCtx) => {
+        const deleted = await runCtx.db.get("tasks", task._id);
+        if (deleted?.scheduledDeletionId) await runCtx.scheduler.cancel(deleted.scheduledDeletionId);
+      });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+      await t.run(async (runCtx) => {
+        expect(await runCtx.db.get("tasks", task._id)).toMatchObject({ isDeleted: true });
         const logs = await runCtx.db
           .query("taskActivityLogs")
           .withIndex("by_task_and_createdAt", (q) => q.eq("taskId", task._id))
           .collect();
-        foundDeleteLog = logs.some((log) => log.eventType === "deleted");
+        expect(logs).toContainEqual(expect.objectContaining({ eventType: "deleted" }));
       });
-
-      expect(foundDeleteLog).toBe(true);
     });
   });
 
   // docs/specs/agent-attribution.md: every task write a `convoy` command makes credits the agent.
   describe("attribution", () => {
     beforeEach(() => {
-      vi.useFakeTimers();
       vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
     });
 
     afterEach(() => {
-      vi.useRealTimers();
       vi.unstubAllEnvs();
     });
 
@@ -588,16 +586,6 @@ describe("taskActivityLogs", () => {
   // OS-1668: the description editor autosaves on a debounce, so one paragraph
   // used to write a row per typing pause.
   describe("coalescing", () => {
-    // Fake timers throughout: `finishAllScheduledFunctions` drives the scheduler
-    // through `vi.runAllTimers`, and the window test moves the clock.
-    beforeEach(() => {
-      vi.useFakeTimers();
-    });
-
-    afterEach(() => {
-      vi.useRealTimers();
-    });
-
     /** Every activity row for a task, in insertion order. */
     async function logsFor(t: ReturnType<typeof createTestContext>["t"], taskId: string) {
       // `by_task` is (taskId, _creationTime), so this is already insertion order —
