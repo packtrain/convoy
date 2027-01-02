@@ -1,6 +1,7 @@
 "use client";
 
-import { Archive, Circle, CircleOff } from "lucide-react";
+import { Archive, Circle, CircleDashed, CircleOff } from "lucide-react";
+import { BACKLOG_SYSTEM_LIST } from "@/lib/task-lists/system-lists";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 
@@ -8,6 +9,12 @@ export const ARCHIVED_TASK_LIST_ICON_CLASS = "text-amber-600 dark:text-amber-400
 export const ARCHIVED_TASK_LIST_TRIGGER_CLASS =
   "bg-amber-50 text-amber-900 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-100 dark:hover:bg-amber-900/50";
 export const ARCHIVED_TASK_LIST_HEADER_TRIGGER_CLASS = `${ARCHIVED_TASK_LIST_TRIGGER_CLASS} aria-expanded:bg-amber-100 dark:aria-expanded:bg-amber-900/50`;
+
+/** The icon of a List in every menu: dashed for Backlog, a box for Archived, else a circle in its color. `id` is a List's ID or a system List's key. */
+export function TaskListIcon({ id, color, className }: { id: string; color?: string; className?: string }) {
+  const Icon = id === BACKLOG_SYSTEM_LIST.key ? CircleDashed : id === "archived" ? Archive : Circle;
+  return <Icon className={cn("size-3.5 shrink-0", !color && "text-muted-foreground", className)} style={color ? { color } : undefined} aria-hidden="true" />;
+}
 
 // The minimal identity every list shape can satisfy. `TaskListSummary`, the public list Doc and
 // sidebar entries are all structural supersets, so callers pass their existing object directly.

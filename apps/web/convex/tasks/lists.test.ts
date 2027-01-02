@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 import { LexoRank } from "lexorank";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { TASK_LIST_COLOR_PALETTE } from "../../lib/colors/palette";
 import { createTestContext } from "../../convex-testing";
 import {
   MAX_ACTIVE_TASK_LISTS,
@@ -1043,6 +1044,26 @@ describe("taskLists", () => {
       "list",
       "list",
     ]);
+  });
+
+  // OS-3511. Closest: the Backlog pin test above and "paginates and searches Lists"; neither query returns both kinds of List.
+  test("listNames has the system Lists, then the active ones in rank order, for who can view the project", async () => {
+    const ctx = createTestContext();
+    const { project, asUser } = await ctx.setupProject();
+    const later = await asUser.mutation(api.tasks.lists.create, { projectId: project._id, name: "Later", color: TASK_LIST_COLOR_PALETTE[0] });
+    const again = await asUser.mutation(api.tasks.lists.create, { projectId: project._id, name: "Again" });
+    const old = await asUser.mutation(api.tasks.lists.create, { projectId: project._id, name: "Old" });
+    await asUser.mutation(api.tasks.lists.archive, { id: old });
+
+    expect(await asUser.query(api.tasks.lists.listNames, { projectId: project._id })).toEqual([
+      { _id: "backlog", name: "Backlog" },
+      { _id: "archived", name: "Archived" },
+      { _id: project.defaultListId, name: "Inbox" },
+      { _id: later, name: "Later", color: TASK_LIST_COLOR_PALETTE[0] },
+      { _id: again, name: "Again" },
+    ]);
+    const outsider = await ctx.user();
+    expect(await ctx.asUser(outsider).query(api.tasks.lists.listNames, { projectId: project._id })).toEqual([]);
   });
 
   test("counts the Backlog system List toward the pinned List limit", async () => {

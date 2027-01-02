@@ -1,7 +1,6 @@
 "use client";
 
 import { type ComponentType, type ReactNode, useRef } from "react";
-import { Archive, CircleDashed } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { ActionButton } from "@/components/custom/action-button";
 import {
@@ -15,7 +14,7 @@ import {
   isBacklogListRef,
 } from "@/lib/task-lists/system-lists";
 import { DropdownSearchInput } from "@/components/custom/dropdown-search-input";
-import { TaskListIdentity } from "./task-list-identity";
+import { TaskListIcon, TaskListIdentity } from "./task-list-identity";
 import {
   filterSystemRows,
   matchesTaskListMenuQuery,
@@ -134,14 +133,14 @@ export function MoveToListMenuContent({
     {
       key: BACKLOG_SYSTEM_LIST.key,
       label: BACKLOG_SYSTEM_LIST.name,
-      icon: <CircleDashed className="size-3.5 shrink-0 text-muted-foreground" />,
+      icon: <TaskListIcon id={BACKLOG_SYSTEM_LIST.key} />,
     },
     ...(showArchived
       ? [
           {
             key: "archived",
             label: "Archived",
-            icon: <Archive className="size-3.5 shrink-0 text-muted-foreground" />,
+            icon: <TaskListIcon id="archived" />,
           },
         ]
       : []),
@@ -209,7 +208,7 @@ export function MoveToListMenuContent({
     const disabled = isBacklogListRef(normalizedSelectedListRef);
     const content = (
       <span className="flex min-w-0 items-center gap-2">
-        <CircleDashed className="size-3.5 shrink-0 text-muted-foreground" />
+        <TaskListIcon id={BACKLOG_SYSTEM_LIST.key} />
         <span className="truncate">{BACKLOG_SYSTEM_LIST.name}</span>
       </span>
     );

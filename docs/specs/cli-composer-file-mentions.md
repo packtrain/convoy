@@ -5,7 +5,7 @@ working directory, served live by the connected CLI. Selecting a file inserts
 an atomic pill that serializes as inline `@path` text — Claude Code / Codex
 resolve `@path` natively, so no structured payload accompanies the message.
 The same menu lists attachments, artifacts, agents, people, Skills, workflows,
-automations and models; see [Filters](#filters-os-3439). A second `@` turns the
+automations, task Lists and models; see [Filters](#filters-os-3439). A second `@` turns the
 menu into one that [changes the thread's settings](#thread-settings-os-3446).
 
 Ticket: OS-1144 (part of the OS-1141 epic). Modeled on t3code
@@ -156,7 +156,7 @@ keystroke → @-token detect (client, sync) → 150 ms debounce
   `@claude` lists only models, and All brings the other sections back.
 - In the task list's Runs popover, `@` lists agents at once and opens no
   subscription for them.
-- An agent, person, Skill, workflow and automation pill survives a reload, a
+- An agent, person, Skill, workflow, automation and List pill survives a reload, a
   send, and an edit of the sent message.
 
 ## Attachment mentions
@@ -236,6 +236,7 @@ typed after `@` does the same.
 | Artifacts | `@artifact:` `@art:` | [artifacts](project-artifacts.md#threads) |
 | Workflows | `@workflow:` `@w:` | the project's workflows |
 | Automations | `@automation:` `@au:` | the project's automations |
+| Lists | `@list:` `@l:` | the project's [task Lists](#list-mentions-os-3511) |
 
 - **The token is the filter.** Clicking a filter rewrites the token and keeps
   the query: Models after `@claude` makes it `@model:claude`, and All makes it
@@ -268,12 +269,12 @@ typed after `@` does the same.
   no files has no Attachments filter while it has none. An edited message takes
   files but no artifacts. The typed prefix still says why.
 - A mixed list shows Attachments, Artifacts, Agents, People, Skills, Workflows,
-  Automations, Files, then Models. Files can fill 50 rows, so the short lists go
-  above them. Agents, people, Skills, workflows and automations show at most 8
-  rows each there, and all of them under their own filter. Artifacts keep their
+  Automations, Lists, Files, then Models. Files can fill 50 rows, so the short
+  lists go above them. Agents, people, Skills, workflows, automations and Lists
+  show at most 8 rows each there, and all of them under their own filter. Artifacts keep their
   cap of 8 under both, with the attached tasks' first, because each search is a
   server read; typing narrows it.
-- Agents, people, Skills, workflows and automations list a name that is the query
+- Agents, people, Skills, workflows, automations and Lists show a name that is the query
   first, then names that start with it, then names with a later word that does.
   A match inside a word (`@re` and Andrew) shows only under the list's own
   filter, so Enter on a short query doesn't take it before a file. A Skill named
@@ -319,6 +320,26 @@ a task, notify anyone, start a workflow, or run or enable an automation.
   `convoy workflows` and `convoy automations` take. A person's is the user ID a
   task's assignee takes.
 
+### List mentions (OS-3511)
+
+A List is mentioned the same way, and a mention moves no task. The menu has the
+system Lists [Backlog and Archived](task-lists.md), then the project's active Lists.
+
+- Rows have the order and the icons of the List dropdown: dashed circle for
+  Backlog, box for Archived, then a circle in each List's color, in the project's
+  List order. Other kinds sort by name.
+- The pill is the same icon and the name in the text color. The link carries no
+  color, so the pill reads it from the current project's [subscribed](#reads)
+  Lists. In another project's thread, on a shared page, or for an archived List
+  the circle is neutral.
+- A system List has no row, so its key stands in for the ID: `list:backlog` and
+  `list:archived`. `--list` and the MCP tools take a List's ID and `backlog` as
+  they are. Archived tasks have no List identifier there; an agent finds them
+  with the archived search.
+- A List someone archived is not in the menu. A mention of it from before keeps
+  its name and ID.
+- No CLI command is needed: `convoy lists list` shows the Lists and their IDs.
+
 ### Skill mentions (OS-3441)
 
 Picking a Skill under `@` inserts the pill the `/` menu inserts, so a Skill has
@@ -347,6 +368,7 @@ message:
 | Skill | Violet |
 | Model | Its runtime's color |
 | File, artifact | The text color |
+| List | The text color, with the icon in the List's color |
 
 An agent's or workflow's own color stays in the menu. In a pill it would make two
 agents look like two kinds, and the link carries only the name and ID.
@@ -354,7 +376,7 @@ agents look like two kinds, and the link carries only the name and ID.
 ### Wire format
 
 The message text carries `@[<name>](<kind>:<id>)`, with `agent`, `person`,
-`workflow` or `automation` as the kind, in the form
+`workflow`, `automation` or `list` as the kind, in the form
 [models](#pill-and-wire-format) use:
 `@[Code Review](agent:pd73…)`. The name is the one at the time of the mention;
 the ID stays right after a rename. Brackets and line breaks are left out of the
@@ -374,7 +396,7 @@ treat resources and models alike.
 ### Reads
 
 - `ResourceMentionSubscriptions`, mounted once in the organization layout, keeps
-  the four lists of the [current project](app-sidebar.md#current-project)
+  the five lists of the [current project](app-sidebar.md#current-project)
   subscribed. Composers ask for the same queries
   with the same arguments, so Convex adds no subscription when a menu opens, and
   the rows are there on the first keystroke. This covers composers that mount on
@@ -399,6 +421,9 @@ treat resources and models alike.
   every prompt again after every run. `listNames` still reads the whole
   documents and reruns with them, but its result stays the same, so nothing is
   sent.
+- Lists have `tasks.lists.listNames`, for the same reason: it returns only names
+  and colors, so pinning a List or changing its default view sends nothing. It
+  reads at most the 20 active Lists a project can have.
 - Files and artifacts are searched only while the token asks for them, so
   `@m:` never waits for a file search or shows its rows.
 

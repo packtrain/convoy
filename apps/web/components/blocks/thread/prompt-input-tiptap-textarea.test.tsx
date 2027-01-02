@@ -66,6 +66,7 @@ const resourceMentions: ResourceMentions = {
     workflow: [{ kind: "workflow", id: "wf1", label: "Claude release" }],
     automation: [{ kind: "automation", id: "au1", label: "Claude nightly", hint: "On a schedule", paused: true }],
     person: [{ kind: "person", id: "us1", label: "Claude Monet", hint: "monet@acme.com" }],
+    list: [{ kind: "list", id: "backlog", label: "Claude backlog" }],
   },
   setScope: vi.fn(),
 };
@@ -817,8 +818,8 @@ describe("PromptInputTiptapTextarea", () => {
       const { editor } = await renderComposer({ ...everything, artifactMentions: artifactMentions([]) });
       act(() => void editor.commands.insertContent("ask @claude"));
       await screen.findByRole("option", { name: /claude\.ts/ });
-      expect(within(filters()).getAllByRole("button").map((tab) => tab.textContent)).toEqual(["All", "Agents", "People", "Skills", "Models", "Files", "Attachments", "Artifacts", "Workflows", "Automations"]);
-      expect(rowNames().slice(0, 5)).toEqual(["CClaude ReviewerReviews pull requests", "CMClaude Monetmonet@acme.com", "Claude release", "Claude nightlyOn a schedulePaused", "claude.tssrc/"]);
+      expect(within(filters()).getAllByRole("button").map((tab) => tab.textContent)).toEqual(["All", "Agents", "People", "Skills", "Models", "Files", "Attachments", "Artifacts", "Workflows", "Automations", "Lists"]);
+      expect(rowNames().slice(0, 6)).toEqual(["CClaude ReviewerReviews pull requests", "CMClaude Monetmonet@acme.com", "Claude release", "Claude nightlyOn a schedulePaused", "Claude backlog", "claude.tssrc/"]);
 
       fireEvent.click(screen.getByRole("button", { name: "Models" }));
       expect(editor.getText()).toBe("ask @model:claude");
@@ -1231,6 +1232,8 @@ describe("PromptInputTiptapTextarea", () => {
       ["@w:", "@[Claude release](workflow:wf1) "],
       ["@automation:night", "@[Claude nightly](automation:au1) "],
       ["@p:monet", "@[Claude Monet](person:us1) "],
+      // OS-3511: a system List has a key for an ID.
+      ["@l:", "@[Claude backlog](list:backlog) "],
     ])("%s inserts a pill that carries the name and ID, and comes back from the sent text", async (token, sent) => {
       const onChange = vi.fn();
       const { textbox, editor } = await renderComposer({ ...everything, onChange });

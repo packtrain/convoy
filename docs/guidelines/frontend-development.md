@@ -726,6 +726,15 @@ Keep these local to the feature unless they are stable across multiple screens:
 
 The goal is consistency without making every form negotiate a generic schema of props.
 
+### List icons
+
+A task List is a circle in the List's color, never a generic list icon (lucide
+`List`, `ListTodo`). Backlog is a dashed circle and Archived is a box. Draw a row
+with `TaskListIdentity` and a bare icon with `TaskListIcon`, both from
+`components/blocks/project/task-lists/task-list-identity.tsx`. To pick a List,
+reuse `TaskListPicker` or `MoveToListMenuContent`. A menu that mixes Lists with
+other things, like the composer's `@` menu, reuses their icons and order.
+
 ### Color pickers
 
 - Entity color selection uses `ColorPicker` from `@/components/custom/color-picker`.

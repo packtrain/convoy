@@ -274,6 +274,8 @@ MCP and CLI APIs should expose Lists using the same ID-or-ref ergonomics as task
 - `list_task_lists` rows, Backlog's included, carry `isDefault` (default task
   list) and `isDefaultView` (default view list).
 - CLI exposes `convoy lists list` for List discovery.
+- A thread message can mention a List, Backlog and Archived included:
+  [List mentions](cli-composer-file-mentions.md#list-mentions-os-3511).
 - CLI exposes `convoy lists create` and `convoy lists update <list>` for
   List management, mirroring the MCP tools (`--clear-color` clears the color,
   `--clear-default-view` clears the default view override). Both commands take

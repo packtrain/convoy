@@ -1,5 +1,5 @@
 import type { FunctionReference, FunctionReturnType } from "convex/server";
-import { Bot, User, Workflow, Zap, type LucideIcon } from "lucide-react";
+import { Bot, Circle, User, Workflow, Zap, type LucideIcon } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { TRIGGER_CATALOG } from "@/convex/lib/contracts/automations";
@@ -28,6 +28,8 @@ interface ResourceKind {
   /** Kept subscribed for the current project, so its result should change only on an edit. A function, so showing a pill loads no `api`. */
   query: () => FunctionReference<"query", "public", { projectId: Id<"projects"> }, ResourceRow[]>;
   details: (row: ResourceRow) => ResourceDetails;
+  /** The query's order is one people chose; other kinds sort by name. */
+  keepsOrder?: true;
 }
 
 /** Types `details` by the query's own rows. */
@@ -68,5 +70,15 @@ export const RESOURCE_KINDS: Record<ResourceMentionKind, ResourceKind> = {
     pillClass: "text-yellow-700 dark:text-yellow-400",
     query: () => api.automations.core.listNames,
     details: (row) => ({ hint: TRIGGER_CATALOG[row.triggerKind].label, paused: row.paused }),
+  }),
+  list: resourceKind({
+    name: "List",
+    plural: "Lists",
+    // A List is a circle everywhere; its rows and pills draw it with TaskListIcon.
+    icon: Circle,
+    pillClass: "text-foreground",
+    query: () => api.tasks.lists.listNames,
+    details: (row) => ("color" in row ? { color: row.color } : {}),
+    keepsOrder: true,
   }),
 };

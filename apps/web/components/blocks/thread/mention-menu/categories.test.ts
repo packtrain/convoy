@@ -21,6 +21,7 @@ test.each([
   ["artifact", "artifact", "art"],
   ["workflow", "workflow", "w"],
   ["automation", "automation", "au"],
+  ["list", "list", "l"],
   ["person", "person", "p"],
   ["skill", "skill", "s"],
 ])("both %s prefixes open only that category, with or without a query", (key, prefix, alias) => {
@@ -58,7 +59,7 @@ test("a section's heading says what opens it, alone and in the mixed list", () =
 });
 
 test("caps a resource list only while it shares the menu", () => {
-  const resources = { items: { agent: agents(12), workflow: null, automation: undefined, person: null }, setScope: vi.fn() };
+  const resources = { items: { agent: agents(12), workflow: null, automation: undefined, person: null, list: null }, setScope: vi.fn() };
   const mixed = buildMentionMenu(sources({ models: [], resources }), "");
   expect(sectionKeys(mixed)).toEqual(["agent", "automation"]);
   expect(mixed?.sections[0].rows).toHaveLength(4);
@@ -86,7 +87,7 @@ test("skills match by name only, and share the resource lists' cap and notes", (
 // OS-3441 CR round 1. Closest: the skill test above, whose names all start with the query.
 test("names that start with the query lead, and a match inside a word needs the category's own filter", () => {
   const people = ["Andrew Stone", "Carla de Resende", "Re", "Rea Kim", "Élodie-Rémi"].map((label, index) => ({ kind: "person" as const, id: `p${index}`, label }));
-  const resources = { items: { agent: null, person: people, workflow: null, automation: null }, setScope: vi.fn() };
+  const resources = { items: { agent: null, person: people, workflow: null, automation: null, list: null }, setScope: vi.fn() };
   const keys = (text: string) => buildMentionMenu(sources({ models: [], resources }), text)?.sections.flatMap((section) => section.rows.map((row) => row.key));
   expect(keys("re")).toEqual(["person:p2", "person:p3", "person:p1"]);
   expect(keys("p:re")).toEqual(["person:p2", "person:p3", "person:p1", "person:p0"]);
@@ -97,7 +98,7 @@ test("names that start with the query lead, and a match inside a word needs the 
 // CR round 1: what a kind added to the list still needs, checked for each.
 test.each(RESOURCE_MENTION_KINDS)("%s has a filter, a source and a link that reads back", (kind) => {
   const mention = { kind, id: "abc1", label: "Thing" };
-  const items = { agent: null, workflow: null, automation: null, person: null, [kind]: [mention] };
+  const items = { agent: null, workflow: null, automation: null, person: null, list: null, [kind]: [mention] };
   const row = buildMentionMenu(sources({ resources: { items, setScope: vi.fn() } }), `${kind}:thing`)?.sections[0].rows[0];
   expect(MENTION_CATEGORIES.filter((category) => category.key === kind)).toHaveLength(1);
   expect(row?.pick.type === "insert" && row.pick.node()).toEqual({ type: "resourceMention", attrs: mention });
@@ -116,7 +117,7 @@ const controls = (overrides: Partial<ThreadSettingControls> = {}): ThreadSetting
     ...overrides,
   };
 };
-const workflowResources = { items: { agent: null, person: null, automation: null, workflow: [{ kind: "workflow" as const, id: "w1", label: "Review and fix" }] }, setScope: vi.fn() };
+const workflowResources = { items: { agent: null, person: null, automation: null, workflow: [{ kind: "workflow" as const, id: "w1", label: "Review and fix" }], list: null }, setScope: vi.fn() };
 const settingRows = (settings: ThreadSettingControls, text: string) =>
   buildMentionMenu(sources({ settings, resources: workflowResources }), text)?.sections.flatMap((section) => section.rows.filter((row) => row.pick.type === "set")) ?? [];
 function setFirst(settings: ThreadSettingControls, text: string, prefix = "") {
@@ -247,7 +248,7 @@ test("a workflow list nobody reads isn't loading, and the workflow can still be 
 });
 
 const person = (label: string, index = 0) => ({ kind: "person" as const, id: `p${index}`, label });
-const people = (...labels: string[]) => ({ items: { agent: null, person: labels.map(person), workflow: null, automation: null }, setScope: vi.fn() });
+const people = (...labels: string[]) => ({ items: { agent: null, person: labels.map(person), workflow: null, automation: null, list: null }, setScope: vi.fn() });
 const artifactSource = (status: "searching" | "done" = "done") => ({ items: [], status, setQuery: vi.fn(), select: vi.fn() });
 const online = { isOnline: true, isLoading: false, paths: [] };
 const notes = (menu: ReturnType<typeof buildMentionMenu>) => menu?.sections.map((section) => section.note?.text);
