@@ -82,7 +82,8 @@ export function readLocalEnvironment(home = homedir()): LocalEnvironment | undef
 /** `~/.convoy`, made private when missing; on Windows checked before a record is written in it. */
 function recordDirectory(home: string): string {
   const directory = join(home, ".convoy");
-  if (!existsSync(directory)) mkdirSync(directory, { mode: 0o700 });
+  // recursive: a concurrent first start may create it in between.
+  if (!existsSync(directory)) mkdirSync(directory, { mode: 0o700, recursive: true });
   if (process.platform === "win32") verifyPrivateRecord(join(directory, "environment.json"), home);
   return directory;
 }
