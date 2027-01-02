@@ -224,7 +224,20 @@ export interface CreateWorktreeResult {
 
 const FETCH_TIMEOUT_MS = 120_000;
 const NO_ACCESS = /could not read (?:Username|Password)|Authentication failed|authentication failures|Permission denied \(|returned error: 40[13]\b|repository .*not found|don't have permission to view it/i;
-const UNREACHABLE = /could(?: not|n't) resolve (?:host|proxy)|ssh: connect to host|failed to connect|couldn't connect|connection (?:time(?:d )?out|refused|reset|closed)|operation timed out|network is unreachable|no route to host|empty reply from server/i;
+// All but the first are the resolver's own words, which an SSH proxy prints alone.
+const UNKNOWN_HOST = /could(?: not|n't) resolve (?:host|proxy)|name or service not known|nodename nor servname|failure in name resolution|no address associated with hostname/i;
+const UNREACHABLE = /ssh: connect to host|failed to connect|couldn't connect|connection (?:time(?:d )?out|refused)|operation timed out|network is unreachable|no route to host/i;
+const DROPPED = /connection (?:to \S+ )?(?:was )?(?:reset|closed|aborted)|empty reply from server|transfer closed|unexpected disconnect|broken pipe|not closed cleanly|SSL_ERROR_SYSCALL|unexpected eof while reading|non-properly terminated|error in the pull function|closed abruptly/i;
+// curl 28 is its timeout. No pattern here matches text a URL can hold, such as a repository named "timeout".
+const TIMED_OUT = /timed out|connection time-?out|curl 28\b/i;
+const SERVER_ERROR = /returned error: 5\d\d\b/i;
+// These also end in a dropped connection, but a second try would meet the same answer.
+const ANSWERED = [NO_ACCESS, TIMED_OUT, SERVER_ERROR, UNKNOWN_HOST, /connection refused|network is unreachable|no route to host/i];
+
+/** The remote was there and the connection broke, so a second try may work. Spec: docs/specs/cli-worktrees.md#why-the-fetch-failed */
+function isDroppedConnection(error: unknown): boolean {
+  return error instanceof GitCommandError && !error.timedOut && DROPPED.test(error.stderr) && !ANSWERED.some((cause) => cause.test(error.stderr));
+}
 
 /**
  * The failed fetch as title, advice and git's own words, one per line: the failure card's format. An unknown cause
@@ -243,7 +256,7 @@ function explainFetchError(error: GitCommandError, githubApp: boolean): GitComma
       ? "Check this repository's GitHub connection in the project's Integrations settings, then Retry."
       : "Sign in to Git on this thread's machine with an account that can read this repository, then Retry.", above(refused));
   }
-  const unreachable = lines.find((line) => UNREACHABLE.test(line));
+  const unreachable = SERVER_ERROR.test(error.stderr) ? undefined : lines.find((line) => [UNKNOWN_HOST, UNREACHABLE, TIMED_OUT, DROPPED].some((cause) => cause.test(line)));
   return unreachable ? explain("Git couldn't reach the remote", "Check the network connection on this thread's machine, then Retry.", above(unreachable)) : error;
 }
 
@@ -296,11 +309,16 @@ export async function createWorktree(input: CreateWorktreeInput): Promise<Create
     baseRef = baseRef.replace(/^origin\//, "");
     const tracking = `refs/remotes/origin/${baseRef}`;
     const [known, repository] = await Promise.all([revParse(parentPath, tracking), getCheckoutIdentity(parentPath).catch(() => undefined)]);
+    // A submodule git can't reach would fail the fetch after the base branch arrived.
+    const fetchBase = () => runGit(parentPath, ["fetch", "--no-recurse-submodules", "origin", baseRef], {
+      timeoutMs: FETCH_TIMEOUT_MS,
+      // LC_ALL: git translates its errors, and both the checks below and the web's failure card read them.
+      env: { GIT_TERMINAL_PROMPT: "0", LC_ALL: "C", ...input.fetchEnv },
+    });
     try {
-      await runGit(parentPath, ["fetch", "origin", baseRef], {
-        timeoutMs: FETCH_TIMEOUT_MS,
-        // LC_ALL: git translates its errors, and both the checks below and the web's failure card read them.
-        env: { GIT_TERMINAL_PROMPT: "0", LC_ALL: "C", ...input.fetchEnv },
+      await fetchBase().catch((error: unknown) => {
+        if (!isDroppedConnection(error)) throw error;
+        return fetchBase();
       });
     } catch (error) {
       if (!(error instanceof GitCommandError)) throw error;

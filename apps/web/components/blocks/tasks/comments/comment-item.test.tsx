@@ -305,6 +305,21 @@ describe("CommentItem", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Level 2" })).toBeDefined();
   });
 
+  // Closest is the Markdown rendering test above, which never opens the edit form.
+  test("an edit keeps an indented code block's first line as code", async () => {
+    const onUpdate = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(
+      <CommentItem comment={{ ...baseComment, content: "    const a = 1;" }} onUpdate={onUpdate} onDelete={vi.fn().mockResolvedValue(undefined)} />
+    );
+    expect(container.querySelector("code")?.textContent).toContain("const a = 1;");
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Comment actions" }), { button: 0, pointerType: "mouse" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "\n    const a = 2;\n" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith(baseComment._id, "    const a = 2;"));
+  });
+
   test("does not show expand affordance for non-overflowing comments", async () => {
     mockCommentBodyHeight(112);
     render(

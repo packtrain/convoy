@@ -140,6 +140,11 @@ export function getCliLoginCommand(runtime: { type: string } | undefined): strin
   return runtime && isCliSignedOut(runtime) && isCliType(runtime.type) ? getCliRuntimeUi(runtime.type)?.loginCommand : undefined;
 }
 
+/** The command that updates a runtime, for models that work best with a newer version (OS-3488). */
+export function getCliUpdateCommand(cliType: CliTypeSlug): string | undefined {
+  return getCliRuntimeUi(cliType)?.updateCommand;
+}
+
 export function isCliSelectable(cliType: CliTypeSlug): boolean {
   return getCliRuntimeUi(cliType)?.availableInSelector ?? false;
 }

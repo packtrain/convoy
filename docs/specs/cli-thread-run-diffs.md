@@ -192,6 +192,40 @@ Selecting a file returns to Changes, expands that file's section, and scrolls
 to it. The tree's Open file and Revert actions reuse the viewer's handlers;
 Revert remains unavailable for cumulative/range views.
 
+### Generated files
+
+Lockfiles and files a tool writes start folded, with a "Generated" label after
+the path (OS-3489). One click on the header opens them. This holds in the
+thread's Changes tab (runs, ranges, All changes, Working tree, History), on the
+worktree page, and in the PR's Diff and Commits tabs. The PR's Guide tab shows
+the label and keeps its own rule, where only Reviewed files start folded.
+
+- `isGeneratedFile` (`components/custom/diff/generated-files.ts`) decides by
+  path alone: known lockfile names, a `generated`, `_generated` or
+  `__generated__` folder, and the suffixes code generators use. Test snapshots,
+  `db/schema.rb` and wrapper scripts such as `gradlew` stay open, in a
+  `generated` folder too, because a reviewer should read them.
+- A folded file in the PR's Diff tab shows how many line comments it hides,
+  posted and pending, as a count in its header. Outdated comments have no line
+  in the diff and don't count. The count also describes the header's button to
+  a screen reader.
+- In a narrow header (a phone, a thread's side panel) the folder is cut before
+  the file name, and the label is there only for screen readers.
+- `useSectionCollapse` (`patch-file-sections.tsx`) holds the fold state on all
+  these screens. Collapse all folds every file. Expand all opens every file,
+  generated ones too. The toolbar button reads "Collapse all" on a new diff, so
+  opening every generated file at once takes two clicks.
+- A jump to a folded file opens it: a row in the file tree or the Changes card,
+  and "Go to comment" in the PR's review popover, also when the jump is what
+  opens the tab. "Go to comment" mounts that file's diff at once (`eager`),
+  since its comment can't be scrolled to before, and moves focus to the
+  comment. Files above it render late, so the comment is centered again as they
+  grow, until the reader scrolls, clicks or presses a key. Picking the same Changes card
+  row again opens the file again. Coming back to the Diff tab, or Refresh,
+  doesn't repeat the last jump.
+- The fold state is not stored. A diff that opens again starts with its
+  generated files folded.
+
 ### Checkpoint checkout identity
 
 New checkpoint commits carry `Convoy-Checkout`, containing the persistent local
@@ -542,7 +576,8 @@ backend or CLI changes; the sent thread message is the durable record.
   `thread-workspace`.
 - `components/custom/diff/patch-file-sections.tsx` (OS-2040) — the per-file
   presentation every diff surface shares: `PatchFileSection` (sticky header
-  with chevron, muted directory + file name, ±counts or "binary", an
+  with chevron, muted directory + file name, a "Generated" label on
+  [generated files](#generated-files), ±counts or "binary", an
   `actions` slot; body hidden while collapsed, a fixed note for binary
   files, otherwise the caller's `PatchDiff` mounted lazily through an
   IntersectionObserver with an 800px margin and a ~20px-per-line

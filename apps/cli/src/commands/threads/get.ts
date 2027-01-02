@@ -55,6 +55,9 @@ export const getThreadCommand = addGlobalOptions(
       }
 
       console.log(`  Status: ${value.status ?? "-"}`);
+      if (value.continuesAt !== undefined) {
+        console.log(`  Continues by itself: ${new Date(value.continuesAt).toISOString()}`);
+      }
       console.log(`  Runtime: ${value.cliType ?? "-"}`);
       // `null` means no stored selection: the machine's default applies (OS-2556).
       console.log(`  Model: ${value.cliModel ?? "machine default"} (effort: ${value.cliEffort ?? "machine default"})`);

@@ -115,7 +115,7 @@ describe("integrations.github.accounts", () => {
 describe("integrations.github.comments", () => {
   test("comments, edits, and deletes on a PR or an issue as the member's own GitHub account", async () => {
     const { asUser, github, target } = await linkedProject({ issues: [fakeIssue(7)] });
-    const created = await asUser.action(api.integrations.github.comments.create, { ...target, body: "  Looks good  " });
+    const created = await asUser.action(api.integrations.github.comments.create, { ...target, body: "\nLooks good  " });
     expect(created).toMatchObject({ author: "maya", authorId: 42, body: "Looks good" });
     const pr = github.state.pulls.get(1)!.find((candidate) => candidate.number === 1)!;
     expect(pr.comments).toMatchObject([{ id: created.id, login: "maya", body: "Looks good" }]);
@@ -123,6 +123,12 @@ describe("integrations.github.comments", () => {
     expect(await asUser.action(api.integrations.github.comments.update, { ...target, commentId: created.id, body: "Ship it" })).toMatchObject({ body: "Ship it" });
     await asUser.action(api.integrations.github.comments.remove, { ...target, commentId: created.id });
     expect(pr.comments).toEqual([]);
+
+    // An indented code block at the start keeps its first line's indentation (OS-3490).
+    const code = await asUser.action(api.integrations.github.comments.create, { ...target, body: "\n  \n    const a = 1;\n    a++;\n\n" });
+    expect(code.body).toBe("    const a = 1;\n    a++;");
+    expect(await asUser.action(api.integrations.github.comments.update, { ...target, commentId: code.id, body: "\r\n\tb++;  \n" })).toMatchObject({ body: "\tb++;" });
+    await asUser.action(api.integrations.github.comments.remove, { ...target, commentId: code.id });
 
     // Issues share GitHub's conversation endpoints, with no stored PR behind them.
     const onIssue = { ...target, number: 7 };
@@ -154,7 +160,7 @@ describe("integrations.github.comments", () => {
 
   test("an empty comment never reaches GitHub, and GitHub's refusal reads as a catalog message", async () => {
     const { asUser, github, target } = await linkedProject();
-    await expect(asUser.action(api.integrations.github.comments.create, { ...target, body: "  " })).rejects.toThrow(errors.COMMENT_EMPTY);
+    await expect(asUser.action(api.integrations.github.comments.create, { ...target, body: "  \n\t" })).rejects.toThrow(errors.COMMENT_EMPTY);
     github.state.failures.push({ match: /POST .*\/comments$/, status: 403 });
     await expect(asUser.action(api.integrations.github.comments.create, { ...target, body: "Hi" })).rejects.toThrow(errors.COMMENT_REFUSED);
     expect((await myAccount(asUser))?.status).toBe("active");
@@ -233,8 +239,8 @@ describe("integrations.github.comments files", () => {
     const notes = await attach(setup, "notes.pdf");
     const [shotUrl, notesUrl] = await setup.t.run((run) => Promise.all([run.storage.getUrl(shot), run.storage.getUrl(notes)]));
 
-    const created = await setup.asUser.action(api.integrations.github.comments.create, { ...setup.target, body: " See these ", files: [shot, notes] });
-    expect(created.body).toBe(`See these\n\n![shot \\[1\\].png](${shotUrl})\n[notes.pdf](${notesUrl})`);
+    const created = await setup.asUser.action(api.integrations.github.comments.create, { ...setup.target, body: "\n    See these\n", files: [shot, notes] });
+    expect(created.body).toBe(`    See these\n\n![shot \\[1\\].png](${shotUrl})\n[notes.pdf](${notesUrl})`);
     expect((await rows(setup.t)).map((row) => row.postedAt)).toEqual([expect.any(Number), expect.any(Number)]);
   });
 

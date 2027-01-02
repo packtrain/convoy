@@ -16,6 +16,7 @@ import { requireThreadOwnership, resolveCallerThread } from "../lib/permissions"
 import { toReplyFiles, type AgentQuestion } from "../lib/validators";
 import { isBlockingInteraction, parseAgentQuestions } from "../lib/waitingInput";
 import { getMessageById } from "../lib/cliMessagesRepo";
+import { getContinuesAt } from "../lib/cliScheduledMessagesRepo";
 import { AGENT_TEXT_CHARS, AGENT_TEXT_CHUNK_SCAN, composeAgentMessageText } from "../lib/messages/agentText";
 import { getThreadById, MAX_SUBSCRIPTION_FAILURES, setThreadSubscribers } from "./lib/cliThreadsRepo";
 import { resolveSubscriber } from "./lib/lifecycle";
@@ -234,6 +235,7 @@ async function describeEvent(
   const message = args.messageId ? await getMessageById(ctx, args.messageId) : null;
   const run = message && message.threadId === child._id ? message : null;
   const parts: string[] = [];
+  const continuesAt = args.event === "failed" ? await getContinuesAt(ctx, child) : undefined;
 
   if (args.event === "stopped") {
     parts.push(`${name} was stopped${await describeStopper(ctx, child, args)}.`);
@@ -243,6 +245,7 @@ async function describeEvent(
   } else {
     const error = args.event === "failed" && run?.errorMessage ? `: ${run.errorMessage}` : "";
     parts.push(`${name} ${args.event}${error}.`);
+    if (continuesAt !== undefined) parts.push(`It continues by itself at ${new Date(continuesAt).toISOString()}. Don't start a replacement.`);
     const reply = run ? await composeAgentMessageText(ctx, run, AGENT_TEXT_CHUNK_SCAN) : null;
     if (reply?.text) parts.push(`Its last reply:\n\n${reply.text}`);
     if (reply?.truncated) parts.push("Its last reply was cut. Open the thread in Convoy to read the whole run.");
@@ -254,7 +257,7 @@ async function describeEvent(
 
   parts.push(
     ends
-      ? `It failed ${MAX_SUBSCRIPTION_FAILURES} times in a row, so Convoy ended this thread's subscription to it.`
+      ? `It failed ${MAX_SUBSCRIPTION_FAILURES} times in a row, so Convoy ended this thread's subscription to it.${continuesAt === undefined ? "" : ` To hear how it ends, subscribe again with \`convoy threads subscribe ${child._id}\`.`}`
       : unsubscribeHint(child)
   );
   return parts.join("\n\n");

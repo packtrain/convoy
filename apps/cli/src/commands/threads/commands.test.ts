@@ -286,6 +286,17 @@ describe("threads commands", () => {
       expect(output).toContain("Context: not reported yet");
     });
 
+    // Closest is the runtime-target test, whose thread is streaming: a continuation exists only on a failed one.
+    it("prints when a failed thread continues by itself (OS-3486)", async () => {
+      query.mockResolvedValueOnce({ ...threadRow, status: "failed", continuesAt: Date.UTC(2027, 0, 1, 18, 5) });
+      await invoke(getThreadCommand, ["thr_1"]);
+      query.mockResolvedValueOnce({ ...threadRow, status: "failed" });
+      await invoke(getThreadCommand, ["thr_1"]);
+
+      const lines = vi.mocked(console.log).mock.calls.flat().filter((line) => String(line).includes("Continues by itself"));
+      expect(lines).toEqual(["  Continues by itself: 2027-01-01T18:05:00.000Z"]);
+    });
+
     it("prints container metadata instead of a target for a group", async () => {
       query.mockResolvedValueOnce(containerRow);
 

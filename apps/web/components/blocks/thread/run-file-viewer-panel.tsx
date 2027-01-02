@@ -25,7 +25,7 @@ import {
 import { FileTreePane } from "@/components/custom/diff/file-tree-pane";
 import { WorktreeFileTree } from "@/components/custom/diff/worktree-file-tree";
 import { FileTabStrip } from "@/components/custom/diff/file-tab-strip";
-import { PatchFileSection, usePatchDiffOptions } from "@/components/custom/diff/patch-file-sections";
+import { PatchFileSection, usePatchDiffOptions, useSectionCollapse } from "@/components/custom/diff/patch-file-sections";
 import { Spinner } from "@/components/custom/spinner";
 import type { CliRunDiffFile, CliRunDiffSummary } from "@/convex/lib/contracts/validators";
 import {
@@ -522,8 +522,8 @@ export interface RunFileViewerReview {
 }
 
 export interface RunFileViewerPanelProps {
-  /** File row the user clicked; the changes list scrolls to it. */
-  selectedPath?: string;
+  /** File row the user clicked; the changes list opens it and scrolls to it. Each click is a new object. */
+  selection?: { path: string };
   diffSummary: CliRunDiffSummary;
   /**
    * Derive the file list from the fetched patch instead of
@@ -558,7 +558,7 @@ export interface RunFileViewerPanelProps {
  * live from the connected CLI and never stored in Convex.
  */
 export function RunFileViewerPanel({
-  selectedPath,
+  selection,
   diffSummary,
   deriveFilesFromPatch = false,
   changesTabLabel = "Changes",
@@ -576,15 +576,7 @@ export function RunFileViewerPanel({
   const changesContainerRef = useRef<HTMLDivElement>(null);
   const [activeTab, setActiveTab] = useState<string | null>(CHANGES_TAB);
   const [openFilePaths, setOpenFilePaths] = useState<string[]>([]);
-  // Collapse state is XOR over the `allCollapsed` base: a path in the set is
-  // flipped from the base, so collapse-all works before the patch (and its
-  // file list) has loaded. Per-file toggles reset when the base flips.
-  const [collapseToggledPaths, setCollapseToggledPaths] = useState<ReadonlySet<string>>(new Set());
-  const [lastAllCollapsed, setLastAllCollapsed] = useState(allCollapsed);
-  if (lastAllCollapsed !== allCollapsed) {
-    setLastAllCollapsed(allCollapsed);
-    setCollapseToggledPaths(new Set());
-  }
+  const { isCollapsed, toggle } = useSectionCollapse(allCollapsed);
   const [treeSelection, setTreeSelection] = useState<{ path: string }>();
   const sectionRefs = useRef(new Map<string, HTMLElement>());
 
@@ -592,13 +584,15 @@ export function RunFileViewerPanel({
   // on the thread page, this panel only edits this run's slice.
   const [draftAnchor, setDraftAnchor] = useState<RunReviewCommentAnchor | null>(null);
 
-  // A new row click re-focuses the changes tab (render-phase prop-derived
-  // state adjustment; the scroll effect below handles the scrolling).
-  const [lastSelectedPath, setLastSelectedPath] = useState(selectedPath);
-  if (lastSelectedPath !== selectedPath) {
-    setLastSelectedPath(selectedPath);
+  // A new pick re-focuses the changes tab and unfolds the file (render-phase
+  // prop-derived state adjustment; the scroll effect below handles the scrolling).
+  // Starts unset so a viewer that opens on a file unfolds it too.
+  const [lastSelection, setLastSelection] = useState<typeof selection>();
+  if (lastSelection !== selection) {
+    setLastSelection(selection);
     setTreeSelection(undefined);
     setActiveTab(CHANGES_TAB);
+    if (selection && isCollapsed(selection.path)) toggle(selection.path);
   }
 
   const runDiff = useWorktreeFileOp({
@@ -700,13 +694,14 @@ export function RunFileViewerPanel({
 
   // Scroll the changes list to the clicked file once its section exists.
   const hasRunDiff = runDiffResult !== undefined;
-  const scrollPath = treeSelection?.path ?? selectedPath;
+  const scrollTarget = treeSelection ?? selection;
+  const scrollPath = scrollTarget?.path;
   useEffect(() => {
     if (activeTab !== CHANGES_TAB || !hasRunDiff || scrollPath === undefined) {
       return;
     }
     sectionRefs.current.get(scrollPath)?.scrollIntoView({ block: "start" });
-  }, [scrollPath, treeSelection, hasRunDiff, activeTab]);
+  }, [scrollPath, scrollTarget, hasRunDiff, activeTab]);
 
   const openFileTab = useCallback((path: string) => {
     setOpenFilePaths((paths) => (paths.includes(path) ? paths : [...paths, path]));
@@ -716,17 +711,6 @@ export function RunFileViewerPanel({
     setOpenFilePaths((paths) => paths.filter((openPath) => openPath !== path));
     setActiveTab((current) => (current === path ? CHANGES_TAB : current));
   };
-  const toggleCollapsed = useCallback((path: string) => {
-    setCollapseToggledPaths((current) => {
-      const next = new Set(current);
-      if (next.has(path)) {
-        next.delete(path);
-      } else {
-        next.add(path);
-      }
-      return next;
-    });
-  }, []);
   const registerSection = useCallback((path: string, element: HTMLElement | null) => {
     if (element) {
       sectionRefs.current.set(path, element);
@@ -759,10 +743,10 @@ export function RunFileViewerPanel({
                     file={file}
                     patch={patchByPath.get(file.path)}
                     runTruncated={runDiffResult?.truncated === true}
-                    collapsed={allCollapsed !== collapseToggledPaths.has(file.path)}
+                    collapsed={isCollapsed(file.path)}
                     diffStyle={diffStyle}
                     wrapLines={wrapLines}
-                    onToggle={toggleCollapsed}
+                    onToggle={toggle}
                     onOpenFile={openFileTab}
                     onMentionFile={onMentionFile}
                     onRevertFile={onRevertFile}
@@ -816,12 +800,7 @@ export function RunFileViewerPanel({
               onSelectFile={(path) => {
                 setActiveTab(CHANGES_TAB);
                 setTreeSelection({ path });
-                setCollapseToggledPaths((current) => {
-                  const next = new Set(current);
-                  if (allCollapsed) next.add(path);
-                  else next.delete(path);
-                  return next;
-                });
+                if (isCollapsed(path)) toggle(path);
               }}
               onOpenFile={openFileTab}
               onRevertFile={onRevertFile}

@@ -7,11 +7,11 @@ import { PatchDiff } from "@pierre/diffs/react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { PatchFileSection, type usePatchDiffOptions } from "@/components/custom/diff/patch-file-sections";
+import { PatchFileSection, useSectionCollapse, type usePatchDiffOptions } from "@/components/custom/diff/patch-file-sections";
 import { parseRunPatchFiles, splitRunPatch } from "@/lib/threads/run-diff-patch";
 import { type CommitSummary, useCommitPatch } from "@/lib/worktrees/hooks/use-worktree-history";
 import { cn } from "@/lib/utils";
-import { ErrorWithRetry, Fetching, Message, Truncated, useSectionCollapse, ChangesSummary } from "./worktree-changes-body";
+import { ErrorWithRetry, Fetching, Message, Truncated, ChangesSummary } from "./worktree-changes-body";
 
 export type DiffOptions = ReturnType<typeof usePatchDiffOptions>;
 

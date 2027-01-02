@@ -217,6 +217,27 @@ describe("createWorktree and removeWorktree through an aliased parent (real git)
     expect(created.baseRef).toBe("origin/main");
   });
 
+  // Closest is the one above, whose repository has no submodule.
+  it("starts when the new commits move a submodule Git can't reach (OS-3487)", async () => {
+    const git = (cwd: string, ...args: string[]) => runGit(cwd, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "protocol.file.allow=always", ...args]);
+    const [origin, library, other] = ["origin.git", "library", "other"].map((name) => join(root, name)) as [string, string, string];
+    await git(root, "init", "-q", "-b", "main", library);
+    await git(library, "commit", "-q", "--allow-empty", "-m", "one");
+    await git(repo, "submodule", "--quiet", "add", library, "library");
+    await git(repo, "commit", "-q", "-m", "add the submodule");
+    await git(root, "clone", "-q", "--bare", repo, origin);
+    await git(repo, "remote", "add", "origin", origin);
+    // Someone else moves the submodule, and its remote goes away.
+    await git(root, "clone", "-q", "--recurse-submodules", origin, other);
+    await git(join(other, "library"), "commit", "-q", "--allow-empty", "-m", "two");
+    await git(other, "commit", "-qam", "move the submodule");
+    await git(other, "push", "-q", "origin", "main");
+    await rename(library, `${library}-gone`);
+
+    const created = await createWorktree({ parentPath: repo, branch: "feat/o", baseRef: "main", startFromOrigin: true });
+    expect((await git(created.path, "log", "-1", "--format=%s")).stdout.trim()).toBe("move the submodule");
+  });
+
   // Closest: "forgets nothing when the fetch fails for another reason" below, whose local remote can't fail these ways.
   describe("why the base branch couldn't be fetched (OS-3401)", () => {
     const NETWORK = "Git couldn't reach the remote\nCheck the network connection on this thread's machine, then Retry.\n";
@@ -226,21 +247,87 @@ describe("createWorktree and removeWorktree through an aliased parent (real git)
     const failure = async (remote: string, team?: boolean) => {
       await runGit(repo, ["config", "credential.helper", ""]);
       await runGit(repo, ["remote", "add", "origin", remote]);
+      vi.mocked(runGit).mockClear();
       return createWorktree({ parentPath: repo, branch: "feat/new", baseRef: "main", startFromOrigin: true, team })
         .then(() => "started", (error: Error) => error.message);
+    };
+    /** How often the last start ran the fetch: twice only after a dropped connection (OS-3487). */
+    const fetches = () => vi.mocked(runGit).mock.calls.filter(([, args]) => args[0] === "fetch").length;
+    const withFetch = async (fetch: (args: string[]) => Promise<never>, run: () => Promise<void>) => {
+      const real = vi.mocked(runGit).getMockImplementation()!;
+      vi.mocked(runGit).mockImplementation((cwd, args, options) => args[0] === "fetch" ? fetch(args) : real(cwd, args, options));
+      try { await run(); } finally { vi.mocked(runGit).mockImplementation(real); }
     };
     /** Git runs this instead of ssh: it prints what ssh or the host would, and fails. */
     const sshPrints = (line: string) => runGit(repo, ["config", "core.sshCommand", `echo "${line}" >&2; exit 255;`]);
 
     it.each([
-      ["ssh: Could not resolve hostname github.com: Name or service not known", NETWORK],
-      ["ssh: connect to host github.com port 22: Connection timed out", NETWORK],
-      ["Connection closed by 140.82.121.4 port 22", NETWORK],
-      ["git@github.com: Permission denied (publickey).", SIGN_IN],
-      ["ERROR: Repository not found.", SIGN_IN],
-    ])("over SSH, reads the line above git's shared fatal one: %s", async (line, copy) => {
+      ["ssh: Could not resolve hostname github.com: Name or service not known", NETWORK, 1],
+      ["ssh: connect to host github.com port 22: Connection timed out", NETWORK, 1],
+      ["Connection closed by 140.82.121.4 port 22", NETWORK, 2],
+      ["Connection to github.com closed by remote host.", NETWORK, 2],
+      ["git@github.com: Permission denied (publickey).", SIGN_IN, 1],
+      ["ERROR: Repository not found.", SIGN_IN, 1],
+    ])("over SSH, reads the line above git's shared fatal one: %s", async (line, copy, tries) => {
       await sshPrints(line);
       expect(await failure("git@github.com:packtrain/convoy.git")).toBe(`${copy}${line}\n${SSH_FATAL}`);
+      expect(fetches()).toBe(tries);
+    });
+
+    // Closest is the one above, whose remote never answers.
+    it("starts when only the first connection drops (OS-3487)", async () => {
+      const origin = join(root, "origin.git");
+      await runGit(root, ["clone", "-q", "--bare", repo, origin]);
+      // Without it git first probes which ssh this is, and that call would be the one dropped.
+      await runGit(repo, ["config", "ssh.variant", "simple"]);
+      const dropped = join(root, "dropped").replaceAll("\\", "/");
+      await runGit(repo, ["config", "core.sshCommand", `ssh_once() { [ -e '${dropped}' ] && eval "$2" && return; : > '${dropped}'; echo "Connection reset by 140.82.121.4 port 22" >&2; return 255; }; ssh_once`]);
+      expect(await failure(`git@github.com:${origin}`)).toBe("started");
+      expect(fetches()).toBe(2);
+    });
+
+    // The first is what git 2.39 printed when a server cut the download; the others end the same way.
+    it.each([
+      ["error: RPC failed; curl 18 transfer closed with 250520 bytes remaining to read", `${NETWORK}error: RPC failed; curl 18 transfer closed with 250520 bytes remaining to read`, 2],
+      ["error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly: CANCEL (err 8)", `${NETWORK}error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly: CANCEL (err 8)`, 2],
+      ["error: RPC failed; curl 28 Operation too slow. Less than 1000 bytes/sec transferred the last 30 seconds", `${NETWORK}error: RPC failed; curl 28 Operation too slow. Less than 1000 bytes/sec transferred the last 30 seconds`, 1],
+    ])("a download that stopped midway: %s", async (line, expected, tries) => {
+      const stderr = `${line}\nfetch-pack: unexpected disconnect while reading sideband packet\nfatal: early EOF\n`;
+      await withFetch((args) => Promise.reject(new GitCommandError(line, args, 128, stderr)), async () => {
+        expect(await failure("https://github.com/packtrain/convoy.git")).toBe(expected);
+        expect(fetches()).toBe(tries);
+      });
+    });
+
+    // Closest is the one above, whose every answer ends in "unexpected disconnect" and so can't show what the first line alone does.
+    it.each([
+      ["fatal: unable to access 'https://h/timeout.git/': Recv failure: Connection reset by peer", 2],
+      ["fatal: unable to access 'https://h/a.git/': Recv failure: Connection was reset", 2],
+      ["fatal: unable to access 'https://h/a.git/': OpenSSL SSL_read: Connection was reset, errno 10054", 2],
+      ["fatal: unable to access 'https://h/a.git/': OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to h:443", 2],
+      ["fatal: unable to access 'https://h/a.git/': OpenSSL SSL_read: error:0A000126:SSL routines::unexpected eof while reading, errno 0", 2],
+      ["fatal: unable to access 'https://h/a.git/': GnuTLS recv error (-110): The TLS connection was non-properly terminated.", 2],
+      ["fatal: unable to access 'https://h/a.git/': GnuTLS recv error (-54): Error in the pull function.", 2],
+      ["fatal: unable to access 'https://h/a.git/': HTTP/2 stream 1 was not closed cleanly: INTERNAL_ERROR (err 2)", 2],
+      ["fatal: unable to access 'https://h/a.git/': SSL connection timeout", 1],
+    ])("a first request that failed: %s", async (line, tries) => {
+      await withFetch((args) => Promise.reject(new GitCommandError(line, args, 128, `${line}\n`)), async () => {
+        expect(await failure("https://github.com/packtrain/convoy.git")).toBe(`${NETWORK}${line}`);
+        expect(fetches()).toBe(tries);
+      });
+    });
+
+    it.each([
+      ["a broken pipe", ["client_loop: send disconnect: Broken pipe", "fatal: the remote end hung up unexpectedly"], `${NETWORK}client_loop: send disconnect: Broken pipe\n`, 2],
+      ["a TCP reset on connect", ["ssh: connect to host h port 22: Connection reset by peer"], `${NETWORK}ssh: connect to host h port 22: Connection reset by peer\n`, 2],
+      ["a proxy the host refused", ["channel 0: open failed: connect failed: Connection refused", "Connection closed by UNKNOWN port 65535"], `${NETWORK}channel 0: open failed: connect failed: Connection refused\n`, 1],
+      ["a host the proxy couldn't resolve", ["channel 0: open failed: connect failed: Name or service not known", "Connection closed by UNKNOWN port 65535"], `${NETWORK}channel 0: open failed: connect failed: Name or service not known\n`, 1],
+      ["a 503 midway", ["error: RPC failed; HTTP 503 curl 22 The requested URL returned error: 503", "fetch-pack: unexpected disconnect while reading sideband packet"], "", 1],
+    ])("reads every line of git's answer: %s", async (_, lines, copy, tries) => {
+      await withFetch((args) => Promise.reject(new GitCommandError(SSH_FATAL, args, 128, `${[...lines, SSH_FATAL].join("\n")}\n`)), async () => {
+        expect(await failure("git@github.com:packtrain/convoy.git")).toBe(`${copy}${SSH_FATAL}`);
+        expect(fetches()).toBe(tries);
+      });
     });
 
     it("over SSH, keeps git's line for a cause it doesn't know", async () => {
@@ -277,16 +364,12 @@ describe("createWorktree and removeWorktree through an aliased parent (real git)
     });
 
     it("names the limit when the fetch runs past it", async () => {
-      const real = vi.mocked(runGit).getMockImplementation()!;
-      vi.mocked(runGit).mockImplementation((cwd, args, options) => args[0] === "fetch"
-        ? Promise.reject(new GitCommandError("git fetch timed out", args, null, "", true))
-        : real(cwd, args, options));
-      try {
+      const stderr = "fetch-pack: unexpected disconnect while reading sideband packet\n";
+      await withFetch((args) => Promise.reject(new GitCommandError("git fetch timed out", args, null, stderr, true)), async () => {
         expect(await failure("git@github.com:packtrain/convoy.git"))
           .toBe("Fetching the base branch timed out\nGit ran past its 2-minute limit. Retry.\ngit fetch timed out");
-      } finally {
-        vi.mocked(runGit).mockImplementation(real);
-      }
+        expect(fetches()).toBe(1);
+      });
     });
   });
 

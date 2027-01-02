@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, test, vi, onTestFinished } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { toast } from "sonner";
 import { CliTypeSelector } from "./cli-type-selector";
 
 vi.mock("@/components/custom/tooltip-ext", () => ({
@@ -254,6 +255,43 @@ describe("CliTypeSelector", () => {
     expect(screen.getByRole("button", { name: /^Claude Code$/ }).hasAttribute("disabled")).toBe(false);
     // The closed trigger is unmarked: Codex is selected.
     expect(screen.getByTitle(/^Codex|^GPT|^Default/).textContent).not.toContain("Not logged in");
+  });
+
+  // Closest is the login notice above; this one marks model rows, and its runtime is logged in (OS-3488).
+  test("says which models work best with a newer Claude Code, and how to update it (OS-3488)", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const onCliModelChange = vi.fn();
+    const props = { value: "claude-code" as const, cliModel: "default", onChange: vi.fn(), onCliModelChange, allowedCliTypes: ["claude-code" as const] };
+    const { rerender } = render(<CliTypeSelector {...props} availableClis={[{ type: "claude-code", version: "2.1.340" }]} />);
+
+    expect(screen.getAllByText("Works best with Claude Code 2.1.354 or later.")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /^Opus 5\.5$/ })).toBeDefined();
+    // The model still runs there, so the row stays selectable.
+    fireEvent.click(screen.getByRole("button", { name: /^Opus 5\.6\s?Works best/ }));
+    expect(onCliModelChange).toHaveBeenLastCalledWith("opus-5-6");
+    fireEvent.click(screen.getByRole("button", { name: /^Copy command\.\s?This machine has Claude Code 2\.1\.340\.\s?Run claude update, then reconnect it\.$/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("claude update"));
+    // A refused write, then no clipboard at all, as on a plain-HTTP install.
+    const copyFailed = vi.spyOn(toast, "error");
+    writeText.mockRejectedValueOnce(new Error("denied"));
+    fireEvent.click(screen.getByRole("button", { name: /Run claude update/ }));
+    await waitFor(() => expect(copyFailed).toHaveBeenCalledWith("Could not copy. Run: claude update"));
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    fireEvent.click(screen.getByRole("button", { name: /Run claude update/ }));
+    await waitFor(() => expect(copyFailed).toHaveBeenCalledTimes(2));
+
+    // A search keeps the command while a match has the note, and only then.
+    const search = screen.getByPlaceholderText("Search models…");
+    fireEvent.change(search, { target: { value: "opus 5.6" } });
+    expect(screen.getByRole("button", { name: /Run claude update/ })).toBeDefined();
+    fireEvent.change(search, { target: { value: "opus 4.7" } });
+    expect(screen.queryByRole("button", { name: /Run claude update/ })).toBeNull();
+    fireEvent.change(search, { target: { value: "" } });
+
+    rerender(<CliTypeSelector {...props} availableClis={[{ type: "claude-code", version: "2.1.354" }]} />);
+    expect(screen.queryByText(/Works best with/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /claude update/ })).toBeNull();
   });
 
   test("marks the closed trigger when the selected runtime is logged out (OS-2654)", () => {

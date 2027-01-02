@@ -1543,7 +1543,9 @@ need the flag, and an older CLI cannot request it, so upgrade first.
 Get one thread: its status, runtime, target profile with online state, working
 path, context window usage, and queue state. While your thread waits on a
 question an agent may answer, it also prints the question, its options and the
-request ID for [`convoy threads answer`](#convoy-threads-answer-threadid). Given a group's container ID, prints the group's metadata
+request ID for [`convoy threads answer`](#convoy-threads-answer-threadid). When
+a failed thread will continue by itself after a usage limit or an API error, it
+prints the time (`continuesAt` in JSON). Given a group's container ID, prints the group's metadata
 (kind, child count, group status, origin thread) instead of a runtime target.
 
 ### `convoy threads messages <threadId>`

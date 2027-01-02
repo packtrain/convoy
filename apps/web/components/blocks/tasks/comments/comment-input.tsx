@@ -24,6 +24,7 @@ import {
 import { getFileIcon, formatFileSize } from "@/lib/tasks/files";
 import { getClipboardImageFiles } from "@/lib/browser/clipboard";
 import { useEnterToSubmitTextarea } from "@/hooks/ui/use-enter-to-submit-textarea";
+import { trimMarkdown } from "@/convex/lib/shared/strings";
 import { cn } from "@/lib/utils";
 import { ComposerTray, useCollapsibleComposer } from "@/components/custom/collapsible-composer";
 
@@ -194,7 +195,7 @@ export function CommentInput({
 
     setIsSubmitting(true);
     try {
-      await onSubmit(content.trim());
+      await onSubmit(trimMarkdown(content));
       setContent("");
     } finally {
       setIsSubmitting(false);
