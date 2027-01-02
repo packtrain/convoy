@@ -365,8 +365,9 @@ function Activity({ state }: { state: State }) {
             const Icon = agent?.icon ?? Bot;
             const mins = Math.max(0, Math.floor((Date.now() - item.started) / 60000));
             return (
+              // The icon and buttons line up within the first 44px, so a wrapped title only grows the row downward.
               <div className="line" key={item.threadId}>
-                <span className="grid size-11 place-items-center rounded-xl bg-orange-500/10">
+                <span className="grid size-11 shrink-0 place-items-center self-start rounded-xl bg-orange-500/10">
                   <Icon width={28} height={28} />
                 </span>
                 <div className="min-w-0 flex-1">
@@ -379,6 +380,7 @@ function Activity({ state }: { state: State }) {
                   <Button
                     variant="outline"
                     size="sm"
+                    className="mt-1.5 self-start"
                     onClick={() => void run(() => openUrl(projectUrl(computer, project, item.threadId)))}
                   >
                     View thread <ArrowUpRight />
@@ -388,7 +390,7 @@ function Activity({ state }: { state: State }) {
                   <Button
                     variant="outline"
                     size="sm"
-                    className="text-destructive"
+                    className="mt-1.5 self-start text-destructive"
                     disabled={busy}
                     onClick={() =>
                       void run(async () => {

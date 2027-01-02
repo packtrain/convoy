@@ -108,6 +108,8 @@ People scan these rows. Check every new string and state against this list:
 - **A row never grows.** It holds a name, one line under it (a path or a short
   sentence), a status and its actions. Only a long path in a narrow window or an
   error may add a line. Nothing opens inside a row: no question, form or text.
+  Thread titles in Activity are the exception: they wrap, and the icon and
+  buttons stay at the top, where they sit in a two-line row.
 - **Ask in a dialog.** The title names the action and the thing: “Change folder
   for Billing API”. Show values as labeled lines, never inside a sentence.
   “Current folder” and “New folder” each get their own line, with Choose… beside
