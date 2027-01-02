@@ -19,6 +19,24 @@ the layout that shipped, see
 [Edit previews](cli-interactive-approvals.md#edit-previews). "Today" shows the
 cards before it.
 
+## Thread error cards
+
+At `/playground/thread-errors`, switch between a timeline, a banner and a
+console in the same thread. Compare timeouts, SSH access failures and DNS
+failures. Retry simulates setup finishing, Continue sends a mock follow-up,
+and Reset restores the failure. Only copying Git output uses the clipboard.
+This visual prototype needs no CLI command and leaves the shared callout alone.
+
+## Kanban task covers
+
+OS-3380, `/playground/task-covers`. Select an episode and right-click an
+image in Resources or open its menu to set a cover. The task menu removes
+the cover and keeps the image. Resources shows each original aspect ratio.
+Cards scale the image proportionally and crop from the center to fill
+the 16:9 frame without empty bars. A phone
+opens the task in a drawer. Reload resets this local UI demo, so it needs
+no CLI command.
+
 ## Task thread setup
 
 OS-3404. The composer at `/playground/task-thread-setup` accepts a message before
@@ -68,6 +86,22 @@ other settings on mobile.
 Choose from Portraits, Critters and Dev kit. The two pixel collections support
 custom colors. Mobile creation and sidebar panels use drawers. Project data
 resets on reload. Replies and schedules are simulated. No CLI command.
+
+## Artifact threads
+
+OS-3268, `/playground/artifact-threads`. This local mockup explores opening
+a conversation beside a Markdown artifact. The title menu switches threads.
+The standard thread composer shows the artifact pill and keeps a draft per
+thread. Select document text for Add to chat. Comments opens the existing
+artifact comments rail in place of the thread. Send all to thread in its
+header appends the review, including replies and resolved comments, to the
+active draft and switches back to the thread.
+
+Send "Rewrite the introduction" to simulate an agent editing the document
+directly through the CLI or MCP. The conversation has no approval card.
+On small screens either rail replaces the document until closed. Reload
+resets the demo. No live agent, persistence or new CLI command. The task's
+Plan tracks decisions for the shared panel and future task-list host.
 
 ## Personal inbox and project navigation
 

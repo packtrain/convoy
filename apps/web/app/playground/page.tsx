@@ -31,10 +31,13 @@ interface Demo {
 const demos: Demo[] = [
   { topic: "threads", slug: "edit-approvals", title: "Edit approvals", ref: "OS-3485" },
   { topic: "projects", slug: "mobile-navigation", title: "Mobile navigation" },
+  { topic: "threads", slug: "thread-errors", title: "Thread error cards" },
+  { topic: "tasks", slug: "task-covers", title: "Kanban task covers", ref: "OS-3380" },
   { topic: "threads", slug: "working-directory", title: "Working directory menu", ref: "OS-3341" },
   { topic: "threads", slug: "task-thread-setup", title: "Task thread setup", ref: "OS-3404" },
   { topic: "threads", slug: "assistants", title: "Assistants", ref: "OS-3233" },
   { topic: "projects", slug: "personal-inbox", title: "Personal inbox & project navigation" },
+  { topic: "threads", slug: "artifact-threads", title: "Artifact threads", ref: "OS-3268" },
   { topic: "threads", slug: "inline-forks-path", title: "Inline forks · Follow a fork", ref: "OS-3069" },
   { topic: "projects", slug: "getting-started-setup", title: "Getting started · Setup panel", ref: "OS-3228" },
   { topic: "projects", slug: "getting-started", title: "Getting started · After onboarding", ref: "OS-3228" },
