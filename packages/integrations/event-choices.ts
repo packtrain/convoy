@@ -11,14 +11,15 @@ export type SettingList = { tool: string; inputs: { name: string; value?: string
 /** The settings that have to be chosen first. */
 export const parentsOf = (list?: SettingList | null) => (list?.inputs ?? []).flatMap(({ setting }) => setting ?? []);
 /**
- * The settings that say where this one is, as a list is on a board: after a change of theirs its value means something else. They are what its list is read
- * with. An ID that nothing lists belongs to the required ones, as a sheet's does to its spreadsheet.
+ * The settings that say where this one is, as a list is on a board: after a change of theirs its value means something else. Only what is certain counts:
+ * what its list is read with, and by the name a sheet's spreadsheet or a space's workspace, as nothing may list those.
  */
-export function belongsTo({ name, required, listed, listTool }: Chosen, settings: Chosen[]): string[] {
-  if (listTool || listed || !isIdName(name)) return parentsOf(listTool);
-  return settings.filter((other) => other.name !== name && other.required && isIdName(other.name) && (!required || other.listed || other.listTool)).map((other) => other.name);
+export function belongsTo({ name, listTool }: Chosen, settings: Chosen[]): string[] {
+  const noun = (setting: string) => (isIdName(setting) ? nounOf(setting).at(-1)! : "");
+  const isIn = (other: string) => noun(name) !== "" && noun(other) !== noun(name) && noun(other).endsWith(noun(name));
+  return listTool ? parentsOf(listTool) : settings.flatMap((other) => (isIn(other.name) ? [other.name] : []));
 }
-type Chosen = Pick<EventSetting, "name" | "required" | "listed" | "listTool">;
+type Chosen = Pick<EventSetting, "name" | "listTool">;
 type ListTool = Pick<CatalogTool, "slug" | "description" | "effect" | "paid" | "deprecated" | "input"> & { listsIds: boolean };
 
 const isId = (key: string) => idWords.has(joined(key));
@@ -115,11 +116,11 @@ export function findList(service: string, { name }: Pick<EventSetting, "name">, 
 }
 
 const isOver = (key: string) => /^(is_)?(closed|archived|deleted|trashed|hidden)$/.test(joined(key));
-/** What a thing is called: its own name, never that of something next to it. YouTube keeps it in "snippet", and two services have another word for it. */
+/** What a thing is called: its own name, never that of something next to it. Some services have another word for it, and YouTube keeps it in "snippet". */
 function toName(row: Fields, noun: string): string | null {
   const own = (item: Fields) => plainText(item[nameOf(item, (value) => plainText(value) !== null) ?? ""]);
   const other = () => Object.keys(row).filter((key) => [`${noun}_name`, "topic", "verified_name"].includes(joined(key))).map((key) => plainText(row[key])).find((name) => name !== null);
-  return own(row) ?? own(inner(row.snippet)) ?? other() ?? null;
+  return own(row) ?? other() ?? own(inner(row.snippet));
 }
 
 /** Monday's groups are in `raw_response.data.boards[].groups[]`. */

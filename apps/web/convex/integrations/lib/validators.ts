@@ -34,6 +34,8 @@ export const connectionEvents = v.object({
   connectionId: v.id("connectorConnections"), name: v.string(), provider: v.string(), service: v.string(),
   /** People outside the team can write what its events say. */
   outsiders: v.boolean(),
+  /** A save can say which settings it names (`chosen`). A CLI can't tell an older Convoy, which refuses that. */
+  takesChosen: v.literal(true),
   /** Null when they couldn't be read. */
   events: v.union(v.array(catalogEvent), v.null()),
 });

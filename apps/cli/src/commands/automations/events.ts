@@ -6,7 +6,7 @@ import { findConnection, isIssueTrigger, parseTrigger, parseWheres, readWhere, t
 type Setting = { name: string; label: string; description: string; required: boolean; kind: string; options: string[]; default: string | null; listed: boolean; listTool?: { inputs: { setting?: string }[] } };
 type Field = { path: string; label: string; kind: string; options: string[] };
 type CatalogEvent = { slug: string; name: string; description: string; version: string; timer: boolean; settings: Setting[]; fields: Field[]; shared?: string[] };
-type ConnectionEvents = { connectionId: Id<"connectorConnections">; name: string; provider: string; service: string; outsiders: boolean; events: CatalogEvent[] | null };
+type ConnectionEvents = { connectionId: Id<"connectorConnections">; name: string; provider: string; service: string; outsiders: boolean; takesChosen?: true; events: CatalogEvent[] | null };
 
 /** "Issue created" is written "issue-created". */
 export const flagName = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -83,12 +83,8 @@ export async function listValues(client: ConvoyClient, target: Target, event: Ca
   return choicesOf(client, target, event.slug, setting, values);
 }
 
-/**
- * Puts each `--set setting=value` in `settings`. A value can be the ID or the name of what the service lists, or a link, which only Convoy reads.
- * `isUpdate`: says what was named, as Convoy refuses a list of the board before. An older Convoy has no `listTool`, and refuses to be told.
- */
-async function applySets(client: ConvoyClient, target: Target, event: CatalogEvent, settings: Map<string, EventSource["settings"][number]>, sets: string[], isUpdate = false) {
-  const chosen = isUpdate && event.settings.some(({ listTool }) => listTool) ? { chosen: true } : {};
+/** Puts each `--set setting=value` in `settings`. A value can be the ID or the name of what the service lists, or a link, which only Convoy reads. */
+async function applySets(client: ConvoyClient, target: Target, event: CatalogEvent, settings: Map<string, EventSource["settings"][number]>, sets: string[]) {
   const given = sets.map((item) => {
     const [wanted, value] = [item.slice(0, Math.max(item.indexOf("="), 0)).trim(), item.slice(item.indexOf("=") + 1).trim()];
     if (!wanted) throw new Error(`Invalid --set "${item}". Use setting=value.`);
@@ -108,7 +104,7 @@ async function applySets(client: ConvoyClient, target: Target, event: CatalogEve
       }) : [];
       const matches = found.some(({ id }) => id === value) ? [] : found.filter((choice) => choice.name.toLowerCase() === value.toLowerCase());
       if (matches.length > 1) throw new Error(`Several values are named "${value}": ${matches.map(({ id }) => id).join(", ")}. Pass an ID.`);
-      settings.set(name, { name, label, value: matches[0]?.id ?? value, ...chosen });
+      settings.set(name, { name, label, value: matches[0]?.id ?? value });
     }
   }
 }
@@ -122,17 +118,19 @@ async function resolveSource(client: ConvoyClient, projectId: Id<"projects">, on
   const gone = (what: string) => new Error(`The ${what} it starts on isn't available. Choose an event with --on.`);
   if (on === undefined && !connections.some((item) => item.connectionId === stored!.connectionId)) throw gone("connection");
   const connection = findEvents(connections, on === undefined ? stored!.connectionId : on.slice(0, at));
-  const { connectionId, provider, service } = connection;
+  const { connectionId, provider, service, takesChosen } = connection;
   if (on === undefined && !connection.events.some(({ slug }) => slug === stored!.event)) throw gone("event");
   const event = findEvent(connection, on === undefined ? stored!.event : on.slice(at + 1));
   const isStored = stored?.connectionId === connectionId && stored.event === event.slug;
   // What the catalog doesn't have anymore can't be saved again.
   const kept = isStored ? stored.settings.filter((item) => event.settings.some(({ name }) => name === item.name)) : [];
   const settings = new Map(kept.map((item) => [item.name, item]));
-  await applySets(client, { projectId, connectionId }, event, settings, sets, isStored);
+  await applySets(client, { projectId, connectionId }, event, settings, sets);
   // Conditions alone leave the event as it is stored.
   if (on === undefined && sets.length === 0) return { source: stored!, event };
-  return { source: { connectionId, provider, service, event: event.slug, name: event.name, version: event.version, settings: [...settings.values()] }, event };
+  // Says what was named, as Convoy refuses a list that stays while its board changes. An older one refuses to be told.
+  const named = [...settings.values()].map((item) => (takesChosen && !kept.includes(item) ? { ...item, chosen: true } : item));
+  return { source: { connectionId, provider, service, event: event.slug, name: event.name, version: event.version, settings: named }, event };
 }
 
 /** One `--where` of a connection's event: its field by name or by path. */

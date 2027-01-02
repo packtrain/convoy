@@ -175,7 +175,7 @@ describe("automations commands", () => {
       // One that the service's own tool lists also goes by name, for the board it is set with, whatever comes first. An ID that isn't listed stays.
       const trello = { ...source, connectionId: "conn_4", provider: "trello", service: "Trello", event: "MOVED", name: "Card moved", version: "1" };
       const [board, column] = [setting("board_id", "Board", { listTool: { tool: "BOARDS", inputs: [] } }), setting("list_id", "List", { required: false, listTool: { tool: "LISTS", inputs: [{ name: "idBoard", setting: "board_id" }] } })];
-      connections.push({ connectionId: "conn_4", name: "Acme Trello", provider: "trello", service: "Trello", outsiders: false, events: [{ slug: "MOVED", name: "Card moved", description: "", version: "1", timer: false, fields: [], settings: [board, column, setting("calendarId", "Calendar", { required: false })] }] } as never);
+      connections.push({ connectionId: "conn_4", name: "Acme Trello", provider: "trello", service: "Trello", outsiders: false, takesChosen: true, events: [{ slug: "MOVED", name: "Card moved", description: "", version: "1", timer: false, fields: [], settings: [board, column, setting("calendarId", "Calendar", { required: false })] }] } as never);
       const listed = vi.fn(async ({ setting: name }: { setting: string }) => (name === "board_id" ? [{ id: "b1", name: "Roadmap" }] : [{ id: "l1", name: "Doing" }]));
       const answer = action.getMockImplementation()!;
       action.mockImplementation(async (fn: unknown, args: never) => (is(fn, choices) ? listed(args) : answer(fn)));
@@ -196,7 +196,18 @@ describe("automations commands", () => {
       await invoke(updateAutomationCommand, { set: ["board=b2"] }, ["auto_1"]);
       expect(mutation.mock.lastCall?.[1].trigger.source.settings).toEqual([{ name: "board_id", label: "Board", value: "b2", chosen: true }, { name: "list_id", label: "List", value: "l1" }]);
       await invoke(updateAutomationCommand, { set: ["list=l1", "board=b2"] }, ["auto_1"]);
-      expect(mutation.mock.lastCall?.[1].trigger.source.settings.map(({ chosen }: { chosen?: boolean }) => chosen)).toEqual([true, true]);
+      const chosen = () => mutation.mock.lastCall?.[1].trigger.source.settings.map((item: { chosen?: boolean }) => item.chosen);
+      expect(chosen()).toEqual([true, true]);
+      // So it does when it couldn't read the service's tools. An older Convoy refuses to be told.
+      const row = connections.at(-1)! as { takesChosen?: boolean; events: { settings: object[] }[] };
+      const { settings } = row.events[0];
+      row.events[0].settings = settings.map((item) => ({ ...item, listTool: undefined }));
+      await invoke(updateAutomationCommand, { set: ["list=l1", "board=b2"] }, ["auto_1"]);
+      expect(chosen()).toEqual([true, true]);
+      row.events[0].settings = settings;
+      delete row.takesChosen;
+      await invoke(updateAutomationCommand, { set: ["list=l1", "board=b2"] }, ["auto_1"]);
+      expect(chosen()).toEqual([undefined, undefined]);
       await invoke(updateAutomationCommand, { set: ["list=", "board=b2"] }, ["auto_1"]);
       expect(mutation.mock.lastCall?.[1].trigger.source.settings.map(({ name }: { name: string }) => name)).toEqual(["board_id"]);
       expect(warn).toHaveBeenCalledWith(`Couldn't read what Board can be, so "b2" counts as its ID.`);

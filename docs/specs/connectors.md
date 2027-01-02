@@ -1312,7 +1312,7 @@ On 1 January 2027 this found a list for every required ID of 173 events, with on
 - **Read** when someone opens the field, in one call with that connection, for the first page of at most 250. Composio counts it as a tool call, like a thread's. There is no call for a field that nobody opens. A page size is a guess where the tool doesn't say how large it can be, so a refusal is then followed by one call without it.
 - **The names** are in `connectorEventChoices`, for the lists of a board under a key with the board's ID (`choicesKey`). So each board's lists stay apart, and the automation's page shows names without a call.
 - **Who sees them:** everyone who can create an automation in the project, for a connection to a whole account. This also holds when an admin turned the tool off: that is about what agents may call, and a list shows only names. A connection limited to one team or project never lists more than that.
-- **Rows** come from the list under the setting's noun, such as `groups` for a group before `userGroups`, however deep each one is, or else from the only list whose things have IDs (`readRows`). When neither is clear, or the list under the noun has no IDs, the read counts as failed, because a real name of the wrong thing is worse than none. At most 250 rows are kept, each once. What the service marks as closed, archived or deleted is left out. A row's name is its own: `name`, `title` and the like, `group_name` for a group, and the words that YouTube, Zoom, Teams and WhatsApp have for it. What something next to it is called, such as its board, never counts, so without a name the ID shows.
+- **Rows** come from the list under the setting's noun, such as `groups` for a group before `userGroups`, however deep each one is, or else from the only list whose things have IDs (`readRows`). When neither is clear, or the list under the noun has no IDs, the read counts as failed, because a real name of the wrong thing is worse than none. At most 250 rows are kept, each once. What the service marks as closed, archived or deleted is left out. A row's name is its own: `name`, `title` and the like, then `group_name` for a group and the words that Zoom, Teams and WhatsApp have for it, and last the title in YouTube's `snippet`. What something next to it is called, such as its board, never counts, so without a name the ID shows.
 - **When it fails,** for example because the sign-in lacks the permission, the field takes a link or an ID and says so. The save never depends on the list.
 - **An ID that isn't listed** can be typed in the search of a list, which offers to use it. The CLI takes one too, but when it can't read the list, it refuses a text without a digit: that is likely a name.
 
@@ -1332,13 +1332,15 @@ A pasted link counts as the ID in it (`idInLink`), in the search of a list, in a
 A list is on a board, and a sheet is in a spreadsheet. After a change of the board, the list's ID means nothing, or another list. `belongsTo` says what a setting belongs to:
 
 - the settings that [its list](#the-values-of-a-setting) is read with, or
-- for an ID that nothing lists, such as a sheet's: the event's other required IDs. When both are required, only one that has a list counts, because otherwise nothing says which comes first.
+- for one without a list: another ID whose noun ends with its own, as "spreadsheet" does with "sheet". Every spreadsheet can have a sheet 0, so the old one would be a real but wrong sheet. This also finds ClickUp's space in its workspace.
+
+Only what is certain counts. An earlier rule took every required ID for the parent of one without a list, and then another file in OneDrive cleared the user whose drive it's in (OS-3476). So these stay after a change, and the person sees them in the form: an Airtable table, a ClickUp folder or list, a monday.com column and a Zoom occurrence.
 
 **The save checks it** (`resolveEventSource`), by the IDs after links were read, so the same board written as a link changes nothing. When a setting changed and one that belongs to it didn't, the save is refused with "Choose List again or leave it out, because Board changed", unless the client says that this save names it (`chosen`, which isn't stored).
 An older CLI or a tab from before can't say that, so its save is refused too. Keeping the list would watch the wrong one, and dropping it would watch more than an admin allowed.
 
 - The form empties what belongs to a setting when that changes, so the person sees it.
-- The CLI marks what `--set` names. `--set board=B` alone is refused while a list is set; `--set board=B --set list=Doing` or `--set list=` says what should happen to it.
+- The CLI marks everything that `--set` names, when `events.list` says that this Convoy takes it (`takesChosen`). An older one refuses a field it doesn't know. `--set board=B` alone is refused while a list is set; `--set board=B --set list=Doing` or `--set list=` says what should happen to it.
 
 ### Event extras
 

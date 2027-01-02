@@ -738,7 +738,7 @@ test("the values of a setting are the list that its name says, or the only one, 
   // YouTube keeps the title apart, and WhatsApp has a word of its own for it.
   assert.deepEqual(names({ items: [{ id: "p1", created_by: { name: "Sam" }, snippet: { title: "Talks" } }, { id: "n1", verified_name: "Acme" }, { id: "m1", topic: "Standup" }, { Id: "s1", Title: "Files" }] }), [["p1", "Talks"], ["n1", "Acme"], ["m1", "Standup"], ["s1", "Files"]]);
   // What something next to it is called isn't its name. Then its ID shows.
-  assert.deepEqual(names({ groups: [{ id: "g1", group_name: "Top", board: { id: "b1", name: "Billing" } }, { id: "g2", assignee: { id: "u1", name: "Alex" } }, { id: "g3", board_name: "Billing", last_name: "Sam" }] }, "group_id"), [["g1", "Top"], ["g2", "g2"], ["g3", "g3"]]);
+  assert.deepEqual(names({ groups: [{ id: "g1", group_name: "Top", board: { id: "b1", name: "Billing" } }, { id: "g2", assignee: { id: "u1", name: "Alex" } }, { id: "g3", board_name: "Billing", last_name: "Sam" }, { id: "g4", group_name: "Low", snippet: { title: "Billing" } }] }, "group_id"), [["g1", "Top"], ["g2", "g2"], ["g3", "g3"], ["g4", "Low"]]);
 
   // Each group is in a board, which has an ID too.
   const boards = { raw: { data: { boards: [{ id: "b1", name: "Roadmap", owners: [{ id: "u1", name: "Sam" }], groups: [{ id: "g1", title: "Top" }] }] } } };
@@ -1065,16 +1065,14 @@ test("a link gives an ID only where it has the known form of the service's links
 });
 
 // Closest: "a setting that takes an ID gets the service's own tool…", which finds the tool and not what depends on it.
-test("a setting belongs to the one that it is picked in, also where nothing lists it", () => {
-  const given = (name, required, rest) => ({ name, required, listed: false, ...rest });
+test("a setting belongs to what its list is read with, and a sheet to its spreadsheet", () => {
+  const given = (name, rest) => ({ name, ...rest });
   const picked = (setting) => ({ listTool: { tool: "X", inputs: setting ? [{ name: "in", setting }] : [] } });
   const of = (...settings) => Object.fromEntries(settings.map((setting) => [setting.name, belongsTo(setting, settings)]));
-  assert.deepEqual(of(given("board_id", true, picked()), given("list_id", false, picked("board_id")), given("label", false)), { board_id: [], list_id: ["board_id"], label: [] });
-  assert.deepEqual(of(given("spreadsheet_id", true, picked()), given("sheet_id", false), given("sheet_title", false)), { spreadsheet_id: [], sheet_id: ["spreadsheet_id"], sheet_title: [] });
-  // One with a list of its own doesn't depend on another.
-  assert.deepEqual(of(given("project_gid", true), given("tag_gid", false, picked())), { project_gid: [], tag_gid: [] });
-  assert.deepEqual(of(given("base_id", true, { listed: true }), given("table_id", true)), { base_id: [], table_id: ["base_id"] });
-  // Nothing says which one of these comes first, and none of them surely has a value.
-  assert.deepEqual(of(given("base_id", true), given("table_id", true)), { base_id: [], table_id: [] });
-  assert.deepEqual(of(given("drive_id", false, picked()), given("file_id", false)), { drive_id: [], file_id: [] });
+  assert.deepEqual(of(given("board_id", picked()), given("list_id", picked("board_id")), given("label")), { board_id: [], list_id: ["board_id"], label: [] });
+  // No tool lists the sheets, and every spreadsheet has a sheet 0. Its tools may not have been read either.
+  for (const tool of [picked(), {}]) assert.deepEqual(of(given("spreadsheet_id", tool), given("sheet_id"), given("sheet_title")), { spreadsheet_id: [], sheet_id: ["spreadsheet_id"], sheet_title: [] });
+  // OneDrive's user is whose drive the file is in, so another file says nothing about them. Neither does a name that only has more words.
+  assert.deepEqual(of(given("item_id", picked()), given("user_id"), given("group_id"), given("drive_id", picked())), { item_id: [], user_id: [], group_id: [], drive_id: [] });
+  assert.deepEqual(of(given("list_id"), given("from_list_id"), given("board_id", picked())), { list_id: [], from_list_id: [], board_id: [] });
 });

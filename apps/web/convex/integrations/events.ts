@@ -70,7 +70,7 @@ export const stored = internalQuery({
     }));
     const lists = new Map(found.flat().map(({ row, account, list }) => [list, { row, account }]));
     return {
-      connections: found.flat().map(({ row, list }) => ({ connectionId: row._id, name: row.name, provider: row.provider, service: toServiceName(row), outsiders: readsOutsiders(row.provider), limited: !row.access, list })),
+      connections: found.flat().map(({ row, list }) => ({ connectionId: row._id, name: row.name, provider: row.provider, service: toServiceName(row), outsiders: readsOutsiders(row.provider), takesChosen: true as const, limited: !row.access, list })),
       lists: await Promise.all([...lists].map(async ([list, { row, account }]) => {
         const saved = await getGatewayEvents(ctx, account._id, row.provider);
         return { list, slug: row.provider, name: toServiceName(row), key: toGatewayKey(account), stored: saved && { isFresh: isFresh(saved), events: saved.events } };

@@ -3515,15 +3515,16 @@ test("what was chosen on one board isn't saved with another, unless the same sav
   expect(await stored()).toEqual(first);
   await asUser.action(events.choices, { projectId, connectionId, event: "TRELLO_MOVED", setting: "list_id", settings: { board_id: link } });
   expect(JSON.parse(String(request.mock.calls.at(-1)![1]!.body)).arguments).toEqual({ idBoard: "Abcd1234" });
-  // An older client sends what it had. Nothing lists the cards, and they are on a board too. A note isn't.
-  await expect(save({ board_id: "Efgh5678", ...kept })).rejects.toThrow(errors.eventChoice(["List", "Card"], ["Board"]));
-  await expect(save({ board_id: "Efgh5678", ...kept, list_id: "l2" })).rejects.toThrow(errors.eventChoice(["Card"], ["Board"]));
+  // An older client sends what it had. Only the list is surely on that board.
+  await expect(save({ board_id: "Efgh5678", ...kept })).rejects.toThrow(errors.eventChoice(["List"], ["Board"]));
   expect(await stored()).toEqual(first);
   // Both boards can have a list with this ID.
-  const next = { board_id: "Efgh5678", list_id: "topics", note: "hi" };
+  const next = { board_id: "Efgh5678", ...kept };
   expect(await save(next, ["list_id"])).toEqual(next);
   expect((await stored()).some((item) => "chosen" in item)).toBe(false);
-  expect(await save({ board_id: "Abcd1234", list_id: "l2", card_id: "c2" })).toEqual({ board_id: "Abcd1234", list_id: "l2", card_id: "c2" });
+  // A CLI sends that only to a Convoy that takes it.
+  expect((await asUser.action(events.list, { projectId }))[0].takesChosen).toBe(true);
+  expect(await save({ board_id: "Abcd1234", list_id: "l2" })).toEqual({ board_id: "Abcd1234", list_id: "l2" });
   expect(await save({ board_id: "Efgh5678" })).toEqual({ board_id: "Efgh5678" });
 });
 

@@ -954,20 +954,20 @@ describe("AutomationSettingsPage", () => {
       expect([field().textContent, field().disabled]).toEqual(["Choose a board first", true]);
       await pick("Board", "Roadmap");
       await pick("List", "Doing");
-      // A card is on a board too, though nothing lists the cards.
+      // Nothing says for sure that a card is on that board.
       const card = () => screen.getByLabelText<HTMLInputElement>("Card");
       fireEvent.change(card(), { target: { value: "c1" } });
       // The same board again changes nothing. Another one has other lists.
       await pick("Board", "Roadmap");
       expect([field().textContent, card().value]).toEqual(["Doing", "c1"]);
       await pick("Board", "Website");
-      expect(card().value).toBe("");
+      expect(card().value).toBe("c1");
       expect([field().textContent, field().disabled]).toEqual(["Choose…", false]);
       await pick("List", "Ready");
       expect(events.choices.mock.calls.flatMap(([{ setting: name, settings }]) => (name === "list_id" ? [settings] : []))).toEqual([{ board_id: "b1" }, { board_id: "b2" }]);
       fireEvent.click(row("Save"));
       await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
-      expect(updateMock.mock.calls[0][0].trigger.source.settings.map(({ name, value, chosen }: { name: string; value: string; chosen?: boolean }) => [name, value, chosen])).toEqual([["note", "hi", undefined], ["board_id", "b2", true], ["list_id", "l2", true]]);
+      expect(updateMock.mock.calls[0][0].trigger.source.settings.map(({ name, value, chosen }: { name: string; value: string; chosen?: boolean }) => [name, value, chosen])).toEqual([["note", "hi", undefined], ["card_id", "c1", true], ["board_id", "b2", true], ["list_id", "l2", true]]);
     });
 
     // Closest: "conditions picked from the options, or typed…", which has the same picker.
