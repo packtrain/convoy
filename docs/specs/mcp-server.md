@@ -716,7 +716,7 @@ See [task-sections.md](task-sections.md#managing-sections).
 | `name` | string | Yes | — | Label name (unique per project, max 50 chars) |
 | `color` | string | No | blue `#3b82f6` | Color from the extended palette (enum in the schema) |
 
-Requires `project:update`. Enforces the 20-labels-per-project cap. Returns
+Requires `project:update`. Enforces the 100-labels-per-project cap. Returns
 `{ labelId }`.
 
 #### update_task_label

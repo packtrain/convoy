@@ -18,7 +18,9 @@ part of this. No run waits for them, they have their own table, and they outlive
   short-circuits ordinary tools to allow before `canUseTool` is consulted, but
   tools flagged `requiresUserInteraction` (`AskUserQuestion`, `ExitPlanMode`)
   still route through it, so a question in `agent` mode blocks for the user
-  instead of resolving unanswered.
+  instead of resolving unanswered. Claude Code's dangerous-`rm` check also asks
+  in bypass mode, including for a command it can't parse, such as zsh's
+  `${(f)x}`. Allow rules and hooks don't turn it off.
   Steer-enabled runs also hold the input open and share the graceful
   `interrupt()` abort path; see `docs/specs/cli-steering.md`. An unsteered run
   loop still ends at the first `result`, so one provider result ends one Thread run; a steered run
@@ -209,7 +211,9 @@ No URL opens automatically. Completion-only notifications remain silent.
    edit as a diff ([Edit previews](#edit-previews)). Otherwise it previews
    the first of `inputJson`'s `command`, `file_path`, `path`, `url` and
    `pattern`, with a string `content` (a write's) under the path, else the
-   whole JSON in a box that scrolls.
+   whole JSON in a box that scrolls. A `decisionReason` shows on its own line
+   under the description, as "Why it’s asking: …". Claude Code sends one only
+   when something specific triggered the prompt.
 2. CLI parks the resolver by requestId (register **before** the create
    mutation so an instant answer cannot be missed) and inserts the row.
 3. One standing per-session subscription (`listAnsweredBySession`) routes

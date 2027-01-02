@@ -2,7 +2,6 @@
 import { describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import { createTestContext } from "../../convex-testing";
-import { MAX_LABELS_PER_PROJECT } from "./lib/constants";
 
 describe("taskLabels", () => {
   test("creates labels appended in rank order and lists them", async () => {
@@ -47,17 +46,17 @@ describe("taskLabels", () => {
     ).rejects.toThrow("Label color must be one of the supported palette colors");
   });
 
-  test("rejects creating more labels than the per-project cap", async () => {
+  test("accepts 100 labels per project and rejects the 101st", async () => {
     const ctx = createTestContext();
     const { project, asUser } = await ctx.setupProject();
 
-    for (let i = 0; i < MAX_LABELS_PER_PROJECT; i++) {
+    for (let i = 0; i < 100; i++) {
       await asUser.mutation(api.tasks.labels.create, { projectId: project._id, name: `Label ${i}` });
     }
 
     await expect(
       asUser.mutation(api.tasks.labels.create, { projectId: project._id, name: "One too many" })
-    ).rejects.toThrow(`up to ${MAX_LABELS_PER_PROJECT} labels`);
+    ).rejects.toThrow("up to 100 labels");
   });
 
   test("requires project:update to manage labels; viewers and members can list", async () => {

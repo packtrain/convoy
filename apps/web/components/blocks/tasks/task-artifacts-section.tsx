@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useState, type DragEvent } from "react";
-import { Copy, ExternalLink, FileText, ImageMinus, ImagePlus, MoreHorizontal, Paperclip, Plus } from "lucide-react";
+import { ChevronDown, Copy, ExternalLink, FileText, ImageMinus, ImagePlus, MoreHorizontal, Paperclip, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Spinner } from "@/components/custom/spinner";
 import { TooltipExt } from "@/components/custom/tooltip-ext";
@@ -15,7 +15,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
 import {
   Pill,
   PillAction,
@@ -447,15 +446,20 @@ export function TaskArtifactsSection({
           })}
 
           {hiddenCount > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-7 cursor-pointer text-muted-foreground"
-              aria-expanded={showAll}
-              onClick={() => setShowAll((shown) => !shown)}
+            <Pill
+              asChild
+              tone="muted"
+              className="cursor-pointer gap-1 pr-2 hover:bg-muted hover:text-foreground"
             >
-              {showAll ? "Show less" : `Show ${hiddenCount} more`}
-            </Button>
+              <button
+                type="button"
+                aria-expanded={showAll}
+                onClick={() => setShowAll((shown) => !shown)}
+              >
+                {showAll ? "Show less" : `${hiddenCount} more`}
+                <ChevronDown className={cn("size-3.5", showAll && "rotate-180")} />
+              </button>
+            </Pill>
           )}
 
           {!disabled && (

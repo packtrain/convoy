@@ -289,6 +289,40 @@ test.each([{ metaKey: false }, { metaKey: true }])("Backspace in an empty commen
   expect(dots()).toBe(0);
 });
 
+// Closest: the Backspace test above, which has one note; this rule depends on which of several notes is open.
+test("Esc in an empty comment removes only the highest-numbered note; an earlier one, or one with text, just closes", async () => {
+  stubDrawing();
+  const onClose = vi.fn();
+  const shapes = [
+    { kind: "note" as const, id: "n1", at: { x: 100, y: 100 }, comment: "First" },
+    { kind: "note" as const, id: "n2", at: { x: 300, y: 300 }, comment: "Second" },
+    { kind: "arrow" as const, id: "a1", from: { x: 500, y: 500 }, to: { x: 600, y: 600 } },
+  ];
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes }} onSave={vi.fn()} onClose={onClose} />);
+  await screen.findByRole("button", { name: "Undo" });
+  const svg = document.querySelector("svg")!;
+  const numbers = () => [...svg.querySelectorAll("g text")].map((el) => el.textContent);
+  const escapeWith = (n: string, text: string) => {
+    const dot = [...svg.querySelectorAll("g text")].find((el) => el.textContent === n)!.closest("g")!.querySelector("circle")!;
+    fireEvent.pointerDown(dot, { clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(svg, { clientX: 100, clientY: 100 });
+    const comment = screen.getByRole("textbox", { name: "Comment" });
+    fireEvent.change(comment, { target: { value: text } });
+    fireEvent.keyDown(comment, { key: "Escape" });
+    expect(screen.queryByRole("textbox", { name: "Comment" })).toBeNull();
+  };
+
+  escapeWith("1", "");
+  expect(numbers()).toEqual(["1", "2"]);
+  escapeWith("2", "Edited");
+  expect(numbers()).toEqual(["1", "2"]);
+  escapeWith("2", " ");
+  expect(numbers()).toEqual(["1"]);
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(numbers()).toEqual(["1", "2"]);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
 test("a filled rectangle is drawn corner to corner and saved; a note added before it still paints on top", async () => {
   stubDrawing();
   const onSave = vi.fn();

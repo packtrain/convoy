@@ -152,6 +152,11 @@ When the user right-clicks an unselected row, the table clears the previous
 selection, selects the clicked row, and the context menu applies to that clicked
 row only.
 
+Right-clicking or long-pressing inside a popover, dialog, or menu opened from a
+row (the New thread popover, say) never opens the row's menu or closes that
+popover. The browser's own menu opens there as usual. The shared
+`ContextMenuTrigger` enforces this for every right-click menu in the app.
+
 Menu grouping:
 
 - The first group holds the property submenus: `Status`, `Priority`,

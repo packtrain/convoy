@@ -400,8 +400,8 @@ as for any other service.
 Convoy asks for read-only scopes where the service has them. No API says what a scope
 allows, so `isReadScope` decides by name and counts anything unclear as write access.
 Convoy uses the read-only scopes when they are enough for at least half of the tools that
-only read and that the full sign-in could use. Otherwise it leaves the scopes to Composio, and the
-panel says that no read-only sign-in covers most of the tools.
+only read and that the full sign-in could use. Otherwise it leaves the scopes to Composio.
+The info button in the warning explains why the panel offers no read-only option.
 
 The rule decides against read-only scopes for nine services (checked 27 December
 2026). For most of them the read-only scopes miss what the service is for: Gmail's
@@ -447,6 +447,17 @@ A connection to a whole account can use Composio's own tools for that service.
 
 The Connect dialog for a catalog service opens on **Connection**. When tools
 are available, the **Tools** tab shows the count for the selected access.
+Under **Connect via**, the panel says Composio may log calls and, when
+applicable, stores the sign-in. One warning combines the scope of the account,
+whether the sign-in allows changes and the advice to use a separate account.
+For Google Calendar it names calendars and events. A service that needs no
+sign-in skips the warning.
+
+**Connecting leaves all tools off** appears once above the tool counts.
+Each nonempty group has a row with its default approval rule. The counts
+follow the selected access. When a service adds scopes to a read-only request,
+the warning explains that Convoy still only allows reads.
+
 Cancel and Connect stay available on both tabs. Switch to Tools to search
 names, descriptions and operation IDs in the same Read-only and Changes groups
 as the connection editor. Expand a row to see its description and ID. Changing
@@ -792,7 +803,8 @@ exceptions stay visible on the closed row. A tool that only reads has a switch. 
 [a confirmation](#ask-run-or-refuse) first. While one saves, it can't open but keeps the keyboard focus. All the dropdowns have one width. Only Off is muted, and Always allow has the lightning of the preset dropdown.
 
 The preset dropdown lists **None**, **Read-only**, **All tools, ask first** and **All tools, always allow** with icons, descriptions
-and a check beside the current preset. A custom mix has no matching option. Picking a new
+and a check beside the current preset. Each icon stays aligned with the top of its label
+when the description wraps. A custom mix has no matching option. Picking a new
 preset opens a confirmation dialog that explains the change for the entire connection,
 including tools hidden by filters and pagination. When it turns on reads, it says that agents
 run them without approval, and names the exception if a tool keeps its approval. Until confirmation, the dropdown and

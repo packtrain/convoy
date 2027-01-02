@@ -497,7 +497,7 @@ under their agent's column regardless of owner.
   buttons) opens a popover with a name input and an extended-palette color
   picker; creating adds the label — and its column — without leaving the
   Board.
-- The "+" is disabled with a hint when the 20-label cap is reached, and is
+- The "+" is disabled with a hint when the 100-label cap is reached, and is
   hidden for members without `project:update`.
 
 ### Editing labels from the Board (project admins)

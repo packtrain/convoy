@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { useAction, useMutation } from "convex/react";
-import { ArrowUpRight, ChevronDown, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, ChevronDown, RefreshCw, ShieldCheck } from "lucide-react";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { wholeAccount } from "@/convex/lib/contracts/integrations";
 import type { GatewayAccountOption } from "@/convex/integrations/lib/validators";
+import { InfoPopover } from "@/components/custom/info-popover";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -52,14 +53,12 @@ function Custody({ service, scopes = [] }: { service: GatewayBrand; scopes?: str
 }
 
 type CustodyProps = Pick<Preview, "name" | "signIn" | "readOnly"> & {
-  /** The admin asked for this access, or it's how the connection was made: nothing says that the service has no smaller sign-in. */
-  chosen?: boolean;
   /** Convoy asked only for reading and the service added more. No tool that changes data can go on. */
   extra?: boolean;
 };
 
 /** The same for a service of the catalog. */
-function CatalogCustody({ name, signIn, readOnly, chosen = false, extra = false }: CustodyProps) {
+function CatalogCustody({ name, signIn, readOnly, extra = false }: CustodyProps) {
   if (!signIn) return <>What agents ask {name} passes through Composio, which may keep a log of each call.</>;
   return (
     <>
@@ -68,7 +67,7 @@ function CatalogCustody({ name, signIn, readOnly, chosen = false, extra = false 
         ? `The sign-in asks ${name} for read access only.`
         : extra
           ? `Convoy asks for read access, and ${name} can add more to every sign-in. This connection still only reads.`
-          : `${chosen ? "This sign-in" : `${name} has no read-only sign-in that covers most of its tools, so this one`} can also change data. Every tool starts off. One that changes data asks the person the agent works for each time, unless a workspace admin allows it for good.`}
+          : `This sign-in can also change data. Every tool starts off. One that changes data asks the person the agent works for each time, unless a workspace admin allows it for good.`}
     </>
   );
 }
@@ -134,16 +133,30 @@ function usePreview(projectId: Id<"projects">, gatewayAccountId: string | undefi
   };
 }
 
-function countTools(reads: number, changes: number) {
-  const parts = [
-    reads > 0 && (reads === 1 ? "1 tool that only reads" : `${reads} tools that only read`),
-    changes > 0 && (changes === 1 ? "1 tool that changes data" : `${changes} tools that change data`),
-  ];
-  return parts.filter(Boolean).join(" and ");
+function ToolDefaults({ reads, changes }: { reads: number; changes: number }) {
+  return (
+    <div className="space-y-2">
+      <p className="font-medium">Connecting leaves all tools off</p>
+      <dl className="space-y-2 text-[13px] leading-5 text-muted-foreground">
+        {reads > 0 && (
+          <div className="flex flex-wrap justify-between gap-x-3">
+            <dt>{reads === 1 ? "1 read-only tool" : `${reads} read-only tools`}</dt>
+            <dd>No approval needed</dd>
+          </div>
+        )}
+        {changes > 0 && (
+          <div className="flex flex-wrap justify-between gap-x-3">
+            <dt>{changes === 1 ? "1 tool that changes data" : `${changes} tools that change data`}</dt>
+            <dd>Ask each time by default</dd>
+          </div>
+        )}
+      </dl>
+    </div>
+  );
 }
 
 type PreviewProps = {
-  name: string;
+  service: Target;
   preview: Preview | null;
   error?: string;
   retry: () => void;
@@ -152,7 +165,8 @@ type PreviewProps = {
   chooseWrite: (write: boolean) => void;
 };
 
-function PreviewDetails({ name, preview, error, retry, write, busy, chooseWrite }: PreviewProps) {
+function PreviewDetails({ service, preview, error, retry, write, busy, chooseWrite }: PreviewProps) {
+  const { name } = service;
   if (error)
     return (
       <Notice>
@@ -165,36 +179,51 @@ function PreviewDetails({ name, preview, error, retry, write, busy, chooseWrite 
   if (!preview)
     return (
       <div role="status" aria-label={`Checking what ${name} offers`} className="space-y-4">
-        <Skeleton className="h-24 w-full rounded-lg" />
-        <Skeleton className="h-12 w-full" />
+        <Skeleton className="h-22 w-full rounded-lg" />
+        <div className="space-y-2">
+          <Skeleton className="h-5 w-48" />
+          {[0, 1].map((index) => (
+            <div key={index} className="flex justify-between">
+              <Skeleton className="h-5 w-1/3" />
+              <Skeleton className="h-5 w-2/5" />
+            </div>
+          ))}
+        </div>
       </div>
     );
   if (preview.tools + preview.writes === 0) return <Notice>Composio has no tools for {name} right now, so there is nothing to connect.</Notice>;
   const readOnly = preview.readOnly && !write;
   const extra = preview.limited && !write && !readOnly;
+  const calendar = service.id === "googlecalendar";
   const changes = preview.limited && !write ? 0 : preview.writes;
+  const heading = readOnly
+    ? "Read-only sign-in"
+    : extra
+      ? `${name} may grant more than read access`
+      : `This sign-in lets tools read and change ${calendar ? "events" : "data"}`;
   return (
     <>
       {preview.limited && preview.writes > 0 && <AccessChoice name={name} write={write} disabled={busy} choose={chooseWrite} />}
-      {preview.signIn && <WholeAccountWarning name={name} />}
-      <div className="flex items-start gap-2.5">
-        {readOnly ? (
-          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
-        ) : (
-          <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" />
-        )}
-        <div className="min-w-0 flex-1">
-          <p className="font-medium">
-            {!preview.signIn ? "No sign-in needed" : readOnly ? "Read-only sign-in" : extra ? "This sign-in can hold more than read access" : "This sign-in can also change data"}
+      {preview.signIn ? (
+        <Notice>
+          <div className="flex items-start gap-1 font-medium">
+            {heading}
+            {!readOnly && !extra && !write && (
+              <InfoPopover label="Why does this sign-in allow changes?">
+                {name} has no read-only sign-in that covers most of its tools. You can leave tools that change data off.
+              </InfoPopover>
+            )}
+          </div>
+          <p className="mt-1">
+            {extra && "This connection still only reads. "}
+            {calendar ? "Enabled tools can read every calendar this account can see." : "Enabled tools can read everything this account can."}{" "}
+            Use a separate account with limited access.
           </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            <CatalogCustody name={name} signIn={preview.signIn} readOnly={readOnly} chosen={write} extra={extra} />
-          </p>
-          <p className="mt-2 text-xs text-muted-foreground">
-            {countTools(write ? preview.allTools : preview.tools, changes)} to choose from after you connect. Every tool starts off.
-          </p>
-        </div>
-      </div>
+        </Notice>
+      ) : (
+        <p className="font-medium">No sign-in needed</p>
+      )}
+      <ToolDefaults reads={write ? preview.allTools : preview.tools} changes={changes} />
     </>
   );
 }
@@ -216,7 +245,7 @@ export function GatewayRoute({ account, route, defaultOpen }: { account: Account
         <p className="mb-1 font-medium">This workspace → Composio → {service.name}</p>
         <p className="max-w-prose leading-relaxed text-muted-foreground">
           {access ? (
-            <CatalogCustody name={service.name} readOnly={access.readOnly} signIn={signsIn(access)} chosen extra={access.limited} />
+            <CatalogCustody name={service.name} readOnly={access.readOnly} signIn={signsIn(access)} extra={access.limited} />
           ) : (
             reviewed && <Custody service={reviewed} />
           )}
@@ -408,6 +437,11 @@ export function GatewaySetup({ service, projectId, project, gateways, connection
                     </Select>
                   </>
                 )}
+                {!reviewed && selected && preview && preview.tools + preview.writes > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    {preview.signIn ? "Composio stores your sign-in and may log tool calls." : "Composio may log tool calls."}
+                  </p>
+                )}
               </div>
               {reviewed && <AccessChoice name={name} write={write} disabled={busy} choose={setWrite} />}
               {reviewed && write && <WholeAccountWarning name={name} />}
@@ -416,7 +450,7 @@ export function GatewaySetup({ service, projectId, project, gateways, connection
                   {write ? (
                     <>
                       This always covers the {reviewed.whole.toLowerCase()}. For one {reviewed.resource}, choose read only.{" "}
-                      <CatalogCustody name={name} signIn readOnly={false} chosen />
+                      <CatalogCustody name={name} signIn readOnly={false} />
                     </>
                   ) : (
                     <>
@@ -428,7 +462,7 @@ export function GatewaySetup({ service, projectId, project, gateways, connection
                 </p>
               )}
               {!reviewed && selected && (
-                <PreviewDetails name={name} preview={preview} error={unknown} retry={retry} write={write} busy={busy} chooseWrite={setWrite} />
+                <PreviewDetails service={service} preview={preview} error={unknown} retry={retry} write={write} busy={busy} chooseWrite={setWrite} />
               )}
             </ConnectionTabs>
             {choice !== null && !selected && <Notice>This workspace can’t use the account shown before. Choose another one.</Notice>}

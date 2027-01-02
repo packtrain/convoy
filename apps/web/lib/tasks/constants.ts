@@ -73,5 +73,5 @@ export const DATE_FORMAT = "dd/MM/yyyy";
 
 // Client mirrors of convex/tasks/lib/constants.ts and tasks/labels.ts — the
 // server validators remain the source of truth; these only drive UI caps/defaults.
-export const MAX_LABELS_PER_PROJECT = 20;
+export const MAX_LABELS_PER_PROJECT = 100;
 export const DEFAULT_LABEL_COLOR = "#3b82f6"; // blue, from the extended palette

@@ -293,6 +293,7 @@ App-server chunks are normalized by `normalizeCodexAppServerChunk` (`appServerEv
 | `item/*` × `reasoning` | `reasoning` on completion (`content` joined, falling back to `summary`) |
 | `item/*` × `commandExecution` | `tool-input`/`tool-output`/`tool-error` like exec (camelCase fields; `declined` status is a tool-error) |
 | `item/*` × `fileChange` / `mcpToolCall` / `webSearch` | `tool-input`/`tool-output`/`tool-error` like exec |
+| `item/*` × `imageGeneration` | Pair the start and completion by item ID as a `Generate image` tool call. Show the status, saved path and revised prompt when available, or a tool error on failure. The CLI strips the base64 `result` before forwarding. Convex also omits it for older clients. The image stays on the agent machine. |
 | `item/*` × `imageView` | lightweight `tool-input`/`tool-output` lifecycle (toolName `View image`, optional `{path}`); the UI shows the image-view activity and filename/path but does not load or render the image |
 | `item/*` × `userMessage` | silent `metadata` (codex echoes the prompt as a thread item) |
 | `item/*` × `sleep` | `sleep` lifecycle with item/turn/session identity and optional duration/timestamps; inline countdown and completion handling follow [Codex sleep](codex-sleep.md) |

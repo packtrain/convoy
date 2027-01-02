@@ -384,7 +384,7 @@ describe("TaskArtifactsSection", () => {
   });
 
   // Closest: the creation-order test above. Its three artifacts stay under the cap, and it covers order only.
-  test("shows the first 10 resources until Show more is clicked", () => {
+  test("shows the first 10 resources until the remaining count is clicked", () => {
     const renderSection = (attachmentCount: number) => (
       <TaskArtifactsSection
         attachments={Array.from({ length: attachmentCount }, (_, index) => ({
@@ -409,23 +409,23 @@ describe("TaskArtifactsSection", () => {
 
     const { rerender } = render(renderSection(8));
     expect(names()).toHaveLength(10);
-    expect(screen.queryByRole("button", { name: /^Show/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^\d+ more$/ })).toBeNull();
 
     // The cap counts attachments and artifacts together.
     rerender(renderSection(9));
     expect(names()).toHaveLength(10);
     expect(names()).not.toContain("Review");
-    expect(screen.getByRole("button", { name: "Show 1 more" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "1 more" })).toBeDefined();
 
     rerender(renderSection(12));
     expect(names()).toEqual(Array.from({ length: 10 }, (_, index) => `file-${index}.pdf`));
     // A running upload never hides behind the cap.
     expect(screen.getByText("new.pdf")).toBeDefined();
 
-    fireEvent.click(screen.getByRole("button", { name: "Show 4 more" }));
+    fireEvent.click(screen.getByRole("button", { name: "4 more", expanded: false }));
     expect(names()).toHaveLength(14);
 
-    fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show less", expanded: true }));
     expect(names()).toHaveLength(10);
   });
 

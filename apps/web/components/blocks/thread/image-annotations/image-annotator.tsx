@@ -543,9 +543,11 @@ function AnnotatorContent({
       {...stopBubbling}
       onClick={onBackdropClick}
       // Escape closes an open comment or drops the selection, then saves and closes the viewer.
+      // An empty last note goes too; an earlier one stays, so the others keep their numbers.
       onEscapeKeyDown={(e) => {
         e.preventDefault();
-        if (selectedId || openNoteId) deselect();
+        if (openNote && !openNote.comment.trim() && openNote.id === shapes.findLast((s) => s.kind === "note")?.id) remove(openNote.id);
+        else if (selectedId || openNoteId) deselect();
         else close();
       }}
     >

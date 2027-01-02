@@ -77,6 +77,9 @@ to them.
     mentions. Enter closes it, Shift+Enter adds a line. Backspace or ⌘/Ctrl+Backspace in
     an empty box removes the note, and undo brings it back. With text they only
     edit it, and holding Backspace stops at the empty box.
+    Esc in an empty box removes the note only if it has the highest number, and
+    undo brings it back. An earlier empty note stays, so the notes after it keep
+    their numbers. To keep the last note without a comment, press Enter or click away.
   - Drag with Line to draw a straight segment. Hold Shift to snap it horizontally
     when the drag travels farther sideways or vertically when it travels farther
     up or down. Equal distances snap horizontally. The same rule applies when
@@ -115,8 +118,8 @@ or a swipe left a trail of dots and never zoomed or moved on.
   width at about 44px each. Close sits at the top right with Download
   immediately to its left. Tall images show Send whole image at the top left.
 - An image that can't load says so, with Close, instead of a spinner.
-- Esc closes an open comment box or drops the selection first, then closes the
-  viewer like the X does.
+- Esc closes an open comment box (removing an empty last note) or drops the
+  selection first, then closes the viewer like the X does.
 - Undo takes back one action at a time: adding, moving or deleting a mark,
   moving one arrow or line end, one comment edit (from opening its box to closing it),
   resizing a crop frame, and flipping Send whole image. Opening a comment box
