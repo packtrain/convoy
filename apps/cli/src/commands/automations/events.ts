@@ -3,7 +3,7 @@ import type { Id } from "../../convex/_generated/dataModel.js";
 import type { ConvoyClient } from "../../lib/config/index.js";
 import { findConnection, isIssueTrigger, parseTrigger, parseWheres, readWhere, type AutomationFlags, type Condition, type ConditionOptions, type EventSource, type Trigger } from "./parsers.js";
 
-type Setting = { name: string; label: string; description: string; required: boolean; kind: string; options: string[]; default: string | null; listed: boolean; listTool?: { inputs: { setting?: string }[] } };
+type Setting = { name: string; label: string; description: string; required: boolean; kind: string; options: string[]; default: string | null; listed: boolean; listTool?: { inputs: { setting?: string }[] }; takesLink?: true };
 type Field = { path: string; label: string; kind: string; options: string[] };
 type CatalogEvent = { slug: string; name: string; description: string; version: string; timer: boolean; settings: Setting[]; fields: Field[]; shared?: string[] };
 type ConnectionEvents = { connectionId: Id<"connectorConnections">; name: string; provider: string; service: string; outsiders: boolean; takesChosen?: true; events: CatalogEvent[] | null };
