@@ -17,7 +17,7 @@ import { ThreadWorkspaceSplitPane } from "@/components/blocks/thread/thread-work
 import { ChangesViewToggles } from "@/components/custom/diff/changes-view-toggles";
 import { FileTabStrip } from "@/components/custom/diff/file-tab-strip";
 import { FileTreeHeader } from "@/components/custom/diff/file-tree-pane";
-import { usePatchDiffOptions } from "@/components/custom/diff/patch-file-sections";
+import { usePatchDiffOptions, useSectionCollapse } from "@/components/custom/diff/patch-file-sections";
 import { WorktreeFileTree } from "@/components/custom/diff/worktree-file-tree";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { appRoute, parseWorktreeChangesTarget, useNavigation, useRouteParams, type WorktreeView } from "@/lib/navigation";
@@ -34,7 +34,7 @@ import { useWorktreeChanges } from "@/lib/worktrees/hooks/use-worktree-changes";
 import { useHistoryLayout, useWorktreeHistory } from "@/lib/worktrees/hooks/use-worktree-history";
 import { useWorktreeRemoval } from "@/lib/worktrees/hooks/use-worktree-removal";
 import { cn } from "@/lib/utils";
-import { ChangesScopeToggle, ChangesSummary, RevertAllButton, WorktreeChangesBody, useSectionCollapse } from "./worktree-changes-body";
+import { ChangesScopeToggle, ChangesSummary, RevertAllButton, WorktreeChangesBody } from "./worktree-changes-body";
 import { HistoryLayoutToggle, type HistoryScope, HistoryScopeToggle, WorktreeHistoryView } from "./worktree-history";
 import { RemoveWorktreeDialog } from "./worktree-remove-dialog";
 import { RevertAllDialog, RevertFileDialog } from "./worktree-revert-dialogs";

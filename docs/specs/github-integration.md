@@ -1470,7 +1470,8 @@ compact), and the reader's header, tab row, and Overview.
 - **Diff.** The file tree in the split pane (closable), a bar with "4 files
   +14 -0 · 1 / 4 reviewed", collapse-all, split/unified, and wrap. Each file
   has a Reviewed checkbox; reviewing folds the file and un-reviewing unfolds
-  it. A rename shows "Renamed from …", or "File contents are unchanged"
+  it. Lockfiles and generated files start folded with a "Generated" label
+  ([generated files](cli-thread-run-diffs.md#generated-files)). A rename shows "Renamed from …", or "File contents are unchanged"
   without a patch. The file button opens the whole file in its own tab
   through `readFile`: the Contents API at the diff's head SHA, or at its
   base SHA for a deleted file. Files over 1 MiB read as too large, and a NUL

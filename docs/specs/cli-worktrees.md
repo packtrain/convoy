@@ -1059,7 +1059,8 @@ every row, header included, past a phone viewport. The right pane is the file tr
   `components/custom/diff/patch-file-sections.tsx`, shared with the thread
   Changes tab, see `cli-thread-run-diffs.md` → UI): sticky header with
   chevron, path and ±counts, the `@pierre/diffs` patch below, mounted lazily
-  as it scrolls into view. Files come from the patch itself
+  as it scrolls into view. [Generated files](cli-thread-run-diffs.md#generated-files)
+  start folded. Files come from the patch itself
   (`splitRunPatch` / `parseRunPatchFiles`, `--no-renames`). Binary files show
   a note instead of a diff; a clean tree shows the "No uncommitted changes"
   empty state. Where the scope switch is shown, it carries a "Show changes vs

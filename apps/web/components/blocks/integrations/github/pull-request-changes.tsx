@@ -10,7 +10,7 @@ import { ThreadWorkspaceSplitPane } from "@/components/blocks/thread/thread-work
 import { ChangesViewToggles } from "@/components/custom/diff/changes-view-toggles";
 import { FileTabStrip } from "@/components/custom/diff/file-tab-strip";
 import { FileTreeHeader } from "@/components/custom/diff/file-tree-pane";
-import { usePatchDiffOptions } from "@/components/custom/diff/patch-file-sections";
+import { usePatchDiffOptions, useSectionCollapse } from "@/components/custom/diff/patch-file-sections";
 import { WorktreeFileTree } from "@/components/custom/diff/worktree-file-tree";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -60,7 +60,7 @@ export function PullRequestChanges({
   const [diffStyle, setDiffStyle] = useState<"unified" | "split">("unified");
   const [wordWrap, setWordWrap] = useState(true);
   const [allCollapsed, setAllCollapsed] = useState(false);
-  const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
+  const { isCollapsed, toggle } = useSectionCollapse(allCollapsed);
   const [selectedPath, setSelectedPath] = useState<string>();
   const [treeOpen, setTreeOpen] = useState(true);
   const treeSide = useFileTreeSide();
@@ -99,13 +99,6 @@ export function PullRequestChanges({
   const reviewedCount = diff.files.filter(marks.isReviewed).length;
   const scroller = useRef<HTMLDivElement>(null);
 
-  const isCollapsed = (path: string) => allCollapsed !== toggled.has(path);
-  const toggle = (path: string) =>
-    setToggled((current) => {
-      const next = new Set(current);
-      if (!next.delete(path)) next.add(path);
-      return next;
-    });
   // Reviewing folds the file and un-reviewing unfolds it, as on GitHub.
   const setReviewed = (file: PullRequestDiffFile, reviewed: boolean) => {
     marks.setReviewed(file, reviewed);
@@ -127,7 +120,8 @@ export function PullRequestChanges({
   const activeFile = diff.files.find((file) => file.path === activeTab);
 
   // A jump shows the diff with the comment's file unfolded, then scrolls to the comment once it renders.
-  const [revealed, setRevealed] = useState(reveal);
+  // Starts at null because a jump from another tab mounts this one with its target set.
+  const [revealed, setRevealed] = useState<typeof reveal>(null);
   if (reveal !== revealed) {
     setRevealed(reveal);
     if (reveal) {
@@ -180,10 +174,7 @@ export function PullRequestChanges({
           <div className="ml-auto flex items-center gap-1">
             <ChangesViewToggles
               allCollapsed={allCollapsed}
-              onToggleCollapseAll={() => {
-                setAllCollapsed(!allCollapsed);
-                setToggled(new Set());
-              }}
+              onToggleCollapseAll={() => setAllCollapsed(!allCollapsed)}
               diffStyle={diffStyle}
               onToggleDiffStyle={() => setDiffStyle(diffStyle === "unified" ? "split" : "unified")}
               wordWrap={wordWrap}

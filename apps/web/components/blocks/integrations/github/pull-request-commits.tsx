@@ -6,7 +6,7 @@ import { ArrowLeft, ArrowUpRight, RotateCcw } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { ChangesViewToggles } from "@/components/custom/diff/changes-view-toggles";
-import { usePatchDiffOptions } from "@/components/custom/diff/patch-file-sections";
+import { usePatchDiffOptions, useSectionCollapse } from "@/components/custom/diff/patch-file-sections";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useElementWidth } from "@/hooks/browser/use-element-width";
@@ -242,7 +242,7 @@ function CommitDetail({ commit, read, onRetry }: { commit: Commit; read: CommitR
   const [diffStyle, setDiffStyle] = useState<"unified" | "split">("unified");
   const [wordWrap, setWordWrap] = useState(true);
   const [allCollapsed, setAllCollapsed] = useState(false);
-  const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
+  const { isCollapsed, toggle } = useSectionCollapse(allCollapsed);
   const options = usePatchDiffOptions(diffStyle, wordWrap);
   const loaded = read?.kind === "loaded" ? read.commit : null;
   const body = loaded?.message.split("\n").slice(1).join("\n").trim();
@@ -253,12 +253,6 @@ function CommitDetail({ commit, read, onRetry }: { commit: Commit; read: CommitR
       deletions: 0,
     }
   );
-  const toggle = (path: string) =>
-    setToggled((current) => {
-      const next = new Set(current);
-      if (!next.delete(path)) next.add(path);
-      return next;
-    });
   return (
     <div className="flex min-h-0 min-w-0 flex-col">
       <div className="flex h-[41px] shrink-0 items-center gap-3 border-b bg-card px-4 text-xs text-muted-foreground tabular-nums">
@@ -276,10 +270,7 @@ function CommitDetail({ commit, read, onRetry }: { commit: Commit; read: CommitR
         <div className="ml-auto flex items-center gap-1">
           <ChangesViewToggles
             allCollapsed={allCollapsed}
-            onToggleCollapseAll={() => {
-              setAllCollapsed(!allCollapsed);
-              setToggled(new Set());
-            }}
+            onToggleCollapseAll={() => setAllCollapsed(!allCollapsed)}
             diffStyle={diffStyle}
             onToggleDiffStyle={() => setDiffStyle(diffStyle === "unified" ? "split" : "unified")}
             wordWrap={wordWrap}
@@ -333,7 +324,7 @@ function CommitDetail({ commit, read, onRetry }: { commit: Commit; read: CommitR
                 file={file}
                 filesUrl={loaded.htmlUrl}
                 options={options}
-                collapsed={allCollapsed !== toggled.has(file.path)}
+                collapsed={isCollapsed(file.path)}
                 onToggle={toggle}
                 registerSection={noop}
               />

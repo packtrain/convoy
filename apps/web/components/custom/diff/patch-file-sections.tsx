@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import type { CliRunDiffFile } from "@/convex/lib/contracts/validators";
 import type { ChangesDiffStyle } from "@/lib/threads/changes-view-prefs";
 import { useDiffTheme } from "@/lib/threads/hooks/use-diff-theme";
 import { cn } from "@/lib/utils";
+import { isGeneratedFile } from "./generated-files";
 
 // Per-file diff presentation shared by the thread Changes tab and the worktree
 // changes view (OS-2040, docs/specs/cli-thread-run-diffs.md → UI).
@@ -70,6 +72,37 @@ function LazyPatchBody({ estimatedHeight, children }: { estimatedHeight: number;
   return <>{children}</>;
 }
 
+/**
+ * Per-file collapse as XOR over a base: a path in the set is flipped from it.
+ * The base folds generated files until collapse-all changes; then it is what the toolbar says.
+ */
+export function useSectionCollapse(allCollapsed: boolean) {
+  const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
+  const [foldGenerated, setFoldGenerated] = useState(true);
+  const [lastAllCollapsed, setLastAllCollapsed] = useState(allCollapsed);
+  if (lastAllCollapsed !== allCollapsed) {
+    setLastAllCollapsed(allCollapsed);
+    setFoldGenerated(false);
+    setToggled(new Set());
+  }
+  const toggle = useCallback((path: string) => {
+    setToggled((current) => {
+      const next = new Set(current);
+      if (next.has(path)) {
+        next.delete(path);
+      } else {
+        next.add(path);
+      }
+      return next;
+    });
+  }, []);
+  const isCollapsed = useCallback(
+    (path: string) => (allCollapsed || (foldGenerated && isGeneratedFile(path))) !== toggled.has(path),
+    [allCollapsed, foldGenerated, toggled]
+  );
+  return { isCollapsed, toggle };
+}
+
 interface PatchFileSectionProps {
   file: CliRunDiffFile;
   /** The file's patch, for the lazy-mount height estimate; omit when the body is a note. */
@@ -86,7 +119,7 @@ interface PatchFileSectionProps {
   binaryBody?: ReactNode;
 }
 
-/** One collapsible per-file section with a sticky header: chevron, path, ±counts, actions. */
+/** One collapsible per-file section with a sticky header: chevron, path, Generated label, ±counts, actions. */
 export function PatchFileSection({ file, patch, collapsed, onToggle, registerSection, actions, children, binaryBody }: PatchFileSectionProps) {
   const { dir, base } = splitPath(file.path);
   const Chevron = collapsed ? ChevronRight : ChevronDown;
@@ -104,6 +137,13 @@ export function PatchFileSection({ file, patch, collapsed, onToggle, registerSec
             <span className="text-muted-foreground">{dir}</span>
             <span className={cn(file.kind === "deleted" && "line-through")}>{base}</span>
           </span>
+          {/* The space keeps the button's name from reading "pnpm-lock.yamlGenerated". */}
+          {" "}
+          {isGeneratedFile(file.path) && (
+            <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+              Generated
+            </Badge>
+          )}
         </button>
         <span className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums">
           {file.binary ? (

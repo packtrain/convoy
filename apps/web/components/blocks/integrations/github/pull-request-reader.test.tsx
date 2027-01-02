@@ -1978,6 +1978,29 @@ describe("PullRequestReader reviews (OS-2186)", () => {
     expect(localStorage.getItem("convoy:github:review-draft:org:WEB:repo_1:7:42")).toBeNull();
   });
 
+  // Apart from the popover test above: that one's file is never folded, so its jump can't fail this way.
+  test("a generated file starts folded, and a jump to its comment unfolds it on a fresh Diff tab (OS-3489)", async () => {
+    linkedAs("maya");
+    Element.prototype.scrollIntoView = vi.fn();
+    const lock = { path: "pnpm-lock.yaml", status: "modified", additions: 1, deletions: 0, sha: "blob-3", patch: "@@ -0,0 +1 @@\n+left-pad" };
+    readDiff.mockResolvedValue({ ...diff, changedFiles: 2, files: [diff.files[0], lock] });
+    await openDiffConnected();
+    expect(screen.queryByText(/\+left-pad/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "pnpm-lock.yaml Generated" }));
+    expect(screen.getByText(/\+left-pad/)).toBeTruthy();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Comment on line 1" })[1]);
+    writeLineComment("Why this one?");
+    fireEvent.click(screen.getByRole("button", { name: "Start a review" }));
+    openTab("Overview");
+    fireEvent.click(reviewButton());
+    const list = within(popover()).getByRole("region", { name: "Pending comments" });
+    fireEvent.click(within(list).getByRole("button", { name: /^Pending comments/ }));
+    fireEvent.click(within(list).getByRole("button", { name: "Go to comment on pnpm-lock.yaml" }));
+    expect(await screen.findByText(/\+left-pad/)).toBeTruthy();
+    expect(screen.getByText("Why this one?")).toBeTruthy();
+  });
+
   test("Mod+Enter in the review comment submits, as the button's hint says", async () => {
     linkedAs("maya");
     submitReview.mockResolvedValue({ review: review("commented", "Ship it"), comments: [] });
