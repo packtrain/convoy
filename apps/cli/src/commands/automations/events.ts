@@ -64,8 +64,9 @@ export async function describeEvent(client: ConvoyClient, target: Target, { slug
 }
 
 const findSetting = (event: CatalogEvent, wanted: string): Setting => {
+  const find = (toName: (setting: Setting) => string) => event.settings.find((setting) => same(wanted, toName(setting)));
   // "Calendar" was "Calendar ID" before.
-  const setting = event.settings.find(({ name, label }) => same(wanted, name, label, `${label} ID`));
+  const setting = find(({ name }) => name) ?? find(({ label }) => label) ?? find(({ label }) => `${label} ID`);
   if (!setting) throw new Error(`"${event.name}" has no setting "${wanted}". It has: ${event.settings.map(({ name }) => name).join(", ") || "none"}.`);
   return setting;
 };

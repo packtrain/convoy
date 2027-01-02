@@ -195,6 +195,10 @@ describe("automations commands", () => {
       // The label was "Calendar ID" before. A link has its ID.
       await invoke(updateAutomationCommand, { set: ["board=https://trello.com/b/TsEwXyZa/plan", "calendar-id=c1"] }, ["auto_1"]);
       expect(mutation.mock.lastCall?.[1].trigger.source.settings.map(({ name, value }: { name: string; value: string }) => [name, value])).toEqual([["board_id", "https://trello.com/b/TsEwXyZa/plan"], ["calendarId", "c1"]]);
+      // A setting's own name comes before another one's old label.
+      connections.at(-1)!.events[0].settings.push(setting("calendar", "Calendar ID", { required: false }) as never);
+      await invoke(updateAutomationCommand, { set: ["board=b1", "calendar=c2"] }, ["auto_1"]);
+      expect(mutation.mock.lastCall?.[1].trigger.source.settings.at(-1)).toMatchObject({ name: "calendar", value: "c2" });
       warn.mockRestore();
       connections.pop();
       action.mockImplementation(answer);

@@ -183,6 +183,23 @@ describe("CommentItem", () => {
     await act(async () => answer(null));
     expect(card.querySelector('[data-slot="skeleton"]')).toBeNull();
     expect(card.textContent).not.toContain("@");
+
+    // A failed read is asked again the next time. The name of a comment that is gone asks for nothing.
+    askProfile.mockReset().mockRejectedValueOnce(new Error("down")).mockResolvedValue({ name: "Kim", email: "kim@example.com" });
+    rerender(item({ ...baseComment, authorId: userId("user_3"), authorName: "Kim" }));
+    const kim = screen.getByRole("button", { name: "Kim" });
+    await act(async () => fireEvent.click(kim));
+    expect((await screen.findByRole("dialog", { name: "Kim" })).textContent).not.toContain("@");
+    fireEvent.click(kim);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await act(async () => fireEvent.click(kim));
+    expect(await screen.findByText("kim@example.com")).toBeTruthy();
+    rerender(item({ ...baseComment, authorId: userId("user_4"), authorName: "Lee" }));
+    askProfile.mockClear();
+    fireEvent.pointerEnter(screen.getByRole("button", { name: "Lee" }), { pointerType: "mouse" });
+    cleanup();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(askProfile).not.toHaveBeenCalled();
   });
 
   test("the thread link shows only to the member whose agent wrote it, in the thread's own project", async () => {

@@ -15,6 +15,7 @@ import {
   removeMembershipWithProjectCleanup,
   updateMembershipRole,
 } from "./lib/membersRepo";
+import { getActiveOrganizationById } from "./lib/organizationsRepo";
 import * as projectMembersRepo from "../projects/lib/membersRepo";
 import { getUserById, getUsersByIds, listUsersByEmail } from "../users/lib/usersRepo";
 import { normalizeEmail } from "../lib/shared/strings";
@@ -71,12 +72,13 @@ export const getProfile = query({
 
     const viewerOrganizationIds = new Set((await listMembershipsForUser(ctx, viewer._id)).map((membership) => membership.organizationId));
     const memberships = await listMembershipsForUser(ctx, args.userId);
-    if (!memberships.some((membership) => viewerOrganizationIds.has(membership.organizationId))) {
-      return null;
+    for (const { organizationId } of memberships) {
+      // A deleted organization keeps its memberships.
+      if (!viewerOrganizationIds.has(organizationId) || !(await getActiveOrganizationById(ctx, organizationId))) continue;
+      const person = await getUserById(ctx, args.userId);
+      return person && { name: person.name, avatarUrl: person.avatarUrl, email: person.email };
     }
-
-    const person = await getUserById(ctx, args.userId);
-    return person && { name: person.name, avatarUrl: person.avatarUrl, email: person.email };
+    return null;
   },
 });
 

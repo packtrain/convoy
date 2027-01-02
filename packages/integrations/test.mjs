@@ -678,14 +678,17 @@ test("the tool that lists a setting's values is asked with what was chosen, and 
   const ids = ['{"id":9007199254740993,"name":"Big"}', '{"id":1,"name":"One"}'];
   const asked = [];
   let largest = Infinity;
-  const schema = { type: "object", properties: { board: { type: "integer" }, team: { type: "string" }, limit: { type: "integer" } } };
+  let refusal = () => Response.json({ successful: false, error: "limit is too large", data: {} });
+  let data = `{"items":[${ids}]}`;
+  const limit = { type: "integer" };
+  const schema = { type: "object", properties: { board: { type: "integer" }, team: { type: "string" }, limit } };
   const client = composio("key", async (url, { body }) => {
     if (url.includes("/toolkits/")) return Response.json({ slug: "zorb", meta: { version: "1" } });
     if (!url.includes("/execute/")) return Response.json({ slug: "ZORB_LIST_ORBS", name: "List", description: "", version: "1", tags: ["readOnlyHint"], input_parameters: schema });
     const given = JSON.parse(body).arguments;
     asked.push(given);
-    if (given.limit > largest) return Response.json({ successful: false, error: "limit is too large", data: {} });
-    return new Response(`{"successful":true,"data":{"items":[${ids}]}}`);
+    if (given.limit > largest) return refusal();
+    return new Response(`{"successful":true,"data":${data}}`);
   });
   const list = { tool: "ZORB_LIST_ORBS", inputs: [{ name: "board", setting: "board_id" }, { name: "team", setting: "team_id" }, { name: "limit", value: 100 }] };
   const read = (settings) => client.listWith("zorb", list, { accountId: "ca_1", userId: "u1" }, "orb_id", settings);
@@ -701,6 +704,22 @@ test("the tool that lists a setting's values is asked with what was chosen, and 
   for (const board_id of ["9007199254740993", "roadmap"]) await assert.rejects(read({ board_id, team_id: "8" }), { reason: "rejected" });
   assert.equal(await read({ board_id: "7" }), null);
   assert.equal(asked.length, 3);
+  // Composio can refuse the size itself. Too many requests, or an answer that isn't clear, have nothing to do with it.
+  const settings = { board_id: "7", team_id: "8" };
+  refusal = () => Response.json({ error: { message: "limit must be at most 50" } }, { status: 400 });
+  assert.deepEqual(await read(settings), rows);
+  assert.equal(asked.length, 5);
+  refusal = () => Response.json({}, { status: 429 });
+  await assert.rejects(read(settings), { isBusy: true });
+  largest = Infinity;
+  data = '{"message":"none"}';
+  await assert.rejects(read(settings), { reason: "rejected" });
+  assert.equal(asked.length, 7);
+  // Where the tool says how large it can be, the size isn't what was refused.
+  [largest, limit.maximum] = [50, 100];
+  refusal = () => Response.json({}, { status: 400 });
+  await assert.rejects(read(settings), { reason: "rejected" });
+  assert.equal(asked.length, 8);
 });
 
 // Closest: the test above, whose service is made up. These are the real ones, so a change of the rule shows what it does to each.
@@ -727,6 +746,9 @@ test("the values of a setting are the list that its name says, or the only one, 
   assert.deepEqual(names({ value: [{ id: "f1", displayName: "Inbox", childFolders: [{ id: "f2", displayName: "Old" }] }], errors: [] }, "folder_id"), [["f1", "Inbox"]]);
   assert.deepEqual(names({ groups: [], members: [{ id: "u1", name: "Sam" }] }, "group_id"), []);
   assert.deepEqual(names({ members: [{ id: "u1", name: "Sam" }], owners: [{ id: "u2", name: "Alex" }] }, "group_id"), null);
+  // The list with the setting's name decides, also when its rows can't be read or are inside others. Then nothing else counts.
+  assert.deepEqual(names({ items: [{ id: "b1", name: "Roadmap", groups: [{ id: "g1", title: "Top" }] }] }, "group_id"), null);
+  assert.deepEqual(names({ groups: [{ group_id: "g1" }], members: [{ id: "u1", name: "Sam" }] }, "group_id"), null);
   // The setting's own kind of ID first, in whichever order the service has them.
   assert.deepEqual(names([{ uri: "zorb:1", gid: "g1", id: "1", name: "One" }]), [["1", "One"]]);
   assert.deepEqual(names([{ uri: "zorb:1", id: "1", gid: "g1", name: "One" }], "orb_gid"), [["g1", "One"]]);
@@ -1020,6 +1042,15 @@ test("the ID in a service's link is the one after the word for what the setting 
     }
   for (const [setting, link, id] of [
     ["guild_id", "https://discord.com/channels/123456789012345678/987654321098765432", null],
+    // Discord writes the server after "channels".
+    ["channel_id", "https://discord.com/channels/123456789012345678", null],
+    ["channel_id", "https://canary.discord.com/channels/123456789012345678/", null],
+    // Only Todoist puts the name before the ID. A dash can also belong to the ID.
+    ["folder_id", "https://drive.google.com/drive/folders/abc-DEF0123456789xYzAAdsj1W9tu02B", "abc-DEF0123456789xYzAAdsj1W9tu02B"],
+    // A parameter counts by its whole name, and then whatever its value looks like.
+    ["workspace_id", "https://app.clickup.com/12345678/home?space=87654321", null],
+    ["board_id", "https://trello.com/b/TsEwXyZa/plan?board_id=AbCdEfGh", null],
+    ["board_id", "https://zorb.test/home?board_id=AbCdEfGh", "AbCdEfGh"],
     ["board_id", "https://zorb.test/boards/1234?board_id=5678", null],
     ["board_id", "https://zorb.test/boards/1234?board_id=1234", "1234"],
     ["board_id", "https://zorb.test/board?id=1234", "1234"],

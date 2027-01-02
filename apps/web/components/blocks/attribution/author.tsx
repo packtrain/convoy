@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { useConvex } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ArrowUpRight, Plug, Zap } from "lucide-react";
@@ -142,7 +142,7 @@ export function AuthorName({
   );
 }
 
-/** A member's name and the card it opens. The email is read once, when the card first opens. */
+/** A member's name and the card it opens. The email is read once, when the card first opens, or again after a failure. */
 function MemberCard({ author, memberId, className }: { author: Author; memberId: Id<"users">; className?: string }) {
   const convex = useConvex();
   const asked = useRef(false);
@@ -151,7 +151,11 @@ function MemberCard({ author, memberId, className }: { author: Author; memberId:
   const readOnce = () => {
     if (asked.current) return;
     asked.current = true;
-    convex.query(api.organizations.members.getProfile, { userId: memberId }).then(setProfile, () => setProfile(null));
+    setProfile(undefined);
+    convex.query(api.organizations.members.getProfile, { userId: memberId }).then(setProfile, () => {
+      asked.current = false;
+      setProfile(null);
+    });
   };
   return (
     // A fixed width, and both lines' height from the start, so the email arrives without moving anything.
@@ -183,6 +187,7 @@ function NameCard({
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const contentRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => () => clearTimeout(hoverTimer.current), []);
   const change = (next: boolean) => {
     setOpen(next);
     if (next) onOpen?.();
@@ -220,6 +225,8 @@ function NameCard({
           onPointerEnter={hover(true)}
           onPointerLeave={hover(false)}
           onClick={(event) => {
+            // What the name is in can have a click of its own, such as a comment that shows its place in the text.
+            event.stopPropagation();
             // A click on a card the hover opened pins it and takes focus in, as a keyboard open does.
             if (open && mode.current === "hover") {
               event.preventDefault();
@@ -239,6 +246,7 @@ function NameCard({
         collisionPadding={8}
         aria-label={label}
         className={cn("max-w-80 gap-2", contentClassName)}
+        onClick={(event) => event.stopPropagation()}
         onPointerEnter={hover(true)}
         onPointerLeave={hover(false)}
         // A hover must not move focus out of what the reader is doing.

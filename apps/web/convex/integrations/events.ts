@@ -87,9 +87,8 @@ export const list = action({
     const found = new Map<string, CatalogEvent[] | null>(await Promise.all(lists.map(async ({ list, slug, name, key, stored }) => {
       if (stored && Date.now() - stored.syncedAt < dayMs) return [list, stored.events] as const;
       try {
-        const { events: fresh, isWhole } = await withComposio(ctx, key, (client) => client.events({ slug, name }));
-        // What is stored also knows how to list the settings.
-        if (!isWhole && stored) return [list, stored.events] as const;
+        const { events: read, isWhole } = await withComposio(ctx, key, (client) => client.events({ slug, name }));
+        const fresh = isWhole || !stored ? read : withToolsOf(stored.events, read);
         if (stored) warnOfOtherTools(slug, stored.events, fresh);
         await ctx.runMutation(internal.integrations.events.save, { gatewayAccountId: key.gatewayAccountId, service: slug, events: fresh, ...(!isWhole && { again: true as const }) });
         return [list, fresh] as const;
@@ -108,11 +107,24 @@ export const list = action({
   },
 });
 
+const listToolsOf = (events: CatalogEvent[]) => new Map(events.flatMap(({ slug, settings }) => settings.map(({ name, listTool }) => [`${slug} ${name}`, listTool] as const)));
+
+/** The events as they are now, with what listed their settings `before`: the service's tools couldn't be read. */
+function withToolsOf(before: CatalogEvent[], now: CatalogEvent[]): CatalogEvent[] {
+  const known = listToolsOf(before);
+  return now.map((event) => ({ ...event, settings: event.settings.map((setting) => {
+    const listTool = known.get(`${event.slug} ${setting.name}`);
+    return listTool ? { ...setting, listTool } : setting;
+  }) }));
+}
+
 /** Nobody notices when a setting lists other things than yesterday, so the log says it. */
 function warnOfOtherTools(service: string, before: CatalogEvent[], now: CatalogEvent[]) {
-  const toolsOf = (events: CatalogEvent[]) => new Map(events.flatMap(({ slug, settings }) => settings.map(({ name, listTool }) => [`${slug} ${name}`, listTool?.tool] as const)));
-  const known = toolsOf(before);
-  for (const [setting, tool] of toolsOf(now)) if (known.get(setting) && known.get(setting) !== tool) console.warn("A setting is listed by another tool now", service, setting, known.get(setting), tool ?? "none");
+  const known = listToolsOf(before);
+  for (const [setting, listTool] of listToolsOf(now)) {
+    const old = known.get(setting)?.tool;
+    if (old && old !== listTool?.tool) console.warn("A setting is listed by another tool now", service, setting, old, listTool?.tool ?? "none");
+  }
 }
 
 export const save = internalMutation({
@@ -300,9 +312,12 @@ export const usage = query({
 // What Composio delivers (docs/specs/connectors.md#turning-an-event-on-and-off).
 
 /** Looks at what the event needs now, and asks Composio for it. */
-function schedule(ctx: MutationCtx, id: Id<"connectorEventSources">, delay = 0, attempt = 0) {
-  return ctx.scheduler.runAfter(delay, internal.integrations.events.apply, { sourceId: id, attempt });
+function schedule(ctx: MutationCtx, id: Id<"connectorEventSources">, retry: { delay: number; attempt: number; since?: number } = { delay: 0, attempt: 0 }) {
+  const { delay, ...args } = retry;
+  return ctx.scheduler.runAfter(delay, internal.integrations.events.apply, { sourceId: id, ...args });
 }
+/** When `sync` last started over. A retry from before doesn't count anymore. */
+const triedAt = (source: Doc<"connectorEventSources">) => source.triedAt ?? 0;
 
 /** The events that the project's automations may start on now, by connection and event. The oldest automation's version counts. */
 async function wantedEvents(ctx: QueryCtx, projectId: Id<"projects">) {
@@ -365,14 +380,14 @@ const callMs = 11 * 60_000;
 
 /**
  * Claims the event for one call to Composio. Null when there is nothing to do, when Convoy may not call, or while another call runs, which looks again
- * at its end. `lost`: only if that call never ended.
+ * at its end. `lost`: only if that call never ended. `since`: only if nothing started over in the meantime.
  */
 export const begin = internalMutation({
-  args: { sourceId, attempt: v.number(), lost: v.optional(v.number()) },
+  args: { sourceId, attempt: v.number(), lost: v.optional(v.number()), since: v.optional(v.number()) },
   returns: v.union(v.object({ on: v.boolean(), triggerId: v.optional(v.string()), asked: v.boolean(), operation: v.string(), provider: v.string(), key: gatewayKey, seal: v.string(), binding }), v.null()),
-  handler: async (ctx, { attempt, lost, ...args }) => {
+  handler: async (ctx, { attempt, lost, since, ...args }) => {
     const source = await getEventSource(ctx, args.sourceId);
-    if (!source || (lost === undefined ? source.call && source.call.until > Date.now() : source.call?.until !== lost)) return null;
+    if (!source || (since !== undefined && since !== triedAt(source)) || (lost === undefined ? source.call && source.call.until > Date.now() : source.call?.until !== lost)) return null;
     const { route, wanted, triggerId, operation, provider } = source;
     const account = await getGatewayAccount(ctx, route.gatewayAccountId);
     const isGone = !(await getConnection(ctx, source.connectionId));
@@ -395,7 +410,7 @@ export const begin = internalMutation({
 });
 
 export const apply = internalAction({
-  args: { sourceId, attempt: v.number(), lost: v.optional(v.number()) },
+  args: { sourceId, attempt: v.number(), lost: v.optional(v.number()), since: v.optional(v.number()) },
   returns: v.null(),
   handler: async (ctx, { attempt, ...args }) => {
     const job = await ctx.runMutation(internal.integrations.events.begin, { ...args, attempt });
@@ -448,7 +463,7 @@ const turnErrors: Partial<Record<GatewayFailure, string>> = {
 async function endCall(ctx: MutationCtx, source: Doc<"connectorEventSources">, fields: Parameters<typeof updateEventSource>[2], retry?: { delay: number; attempt: number }) {
   const next = await updateEventSource(ctx, source, { ...fields, call: undefined });
   if (source.call?.again) await schedule(ctx, source._id);
-  else if (retry) await schedule(ctx, source._id, retry.delay, retry.attempt);
+  else if (retry) await schedule(ctx, source._id, { ...retry, since: triedAt(source) });
   else if (!next.error && nextStep(next)) await schedule(ctx, source._id);
   else if (next.idle && !(await getConnection(ctx, next.connectionId))) await dropSource(ctx, next);
 }

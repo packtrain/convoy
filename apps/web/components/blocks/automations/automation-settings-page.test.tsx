@@ -1187,6 +1187,18 @@ describe("AutomationSettingsPage", () => {
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(updateMock.mock.calls).toEqual([[{ automationId: "auto_1" }]]));
       updateMock.mockClear();
+      // Nothing was edited, so leaving doesn't ask.
+      const unload = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+      open({ startBlock: undefined, eventError });
+      await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false));
+      expect(unload()).toBe(false);
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
+      expect(unload()).toBe(true);
+      // Convoy refuses that save from anyone who can't manage the automation.
+      open({ startBlock: undefined, eventError, canManage: false });
+      await waitFor(() => expect(screen.getByLabelText("Team").textContent).toBe("Design"));
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+      open({ startBlock: undefined, eventError });
       fireEvent.mouseDown(screen.getByRole("tab", { name: "Runs" }));
       expect(screen.getByRole("alert").textContent).toBe(eventError);
       fireEvent.mouseDown(screen.getByRole("tab", { name: "Edit" }));

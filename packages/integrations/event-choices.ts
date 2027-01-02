@@ -126,7 +126,8 @@ const container = /^(|items?|data|values?|results?|rows|records|entries|nodes|ed
  */
 export function readRows(answer: unknown, setting: string): Resource[] | null {
   const noun = nounOf(setting);
-  const isNamed = (key: string) => keyWords(key).join("") === plural(noun.join("")) || keyWords(key).at(-1) === plural(noun.at(-1)!);
+  const isExact = (key: string) => keyWords(key).join("") === plural(noun.join(""));
+  const isNamed = (key: string) => isExact(key) || keyWords(key).at(-1) === plural(noun.at(-1)!);
   const idKeys = [...keyWords(setting).filter((word) => idWords.has(word)), ...idWords];
   const idOf = (row: Fields) => idKeys.flatMap((word) => Object.keys(row).filter((key) => joined(key) === word)).map((key) => plainText(row[key])).find((id) => id !== null) ?? null;
   const hasIds = (list: unknown[]) => list.some((row) => idOf(inner(row)) !== null);
@@ -138,18 +139,22 @@ export function readRows(answer: unknown, setting: string): Resource[] | null {
     });
     return [...new Map(rows).values()].slice(0, largestPage);
   };
-  let level = [{ key: "", value: answer, inList: false, inRows: false }];
+  let level = [{ key: "", value: answer, inList: false, inRows: false, inFound: false }];
   const others: { key: string; value: unknown[] }[] = [];
   for (let depth = 0; depth < deepest; depth++) {
     const lists = level.flatMap(({ value, ...item }) => (Array.isArray(value) ? [{ ...item, value: value as unknown[] }] : []));
-    const named = lists.filter(({ key, value }) => key !== "" && isNamed(key) && (value.length === 0 || hasIds(value)));
-    if (named.length > 0) return toRows(named.flatMap(({ value }) => value));
+    // Inside rows that could be it already, only the exact name counts, and then nothing says which of the two it is.
+    const named = lists.filter(({ key, inFound }) => key !== "" && (inFound ? isExact(key) : isNamed(key)));
+    if (named.length > 0) {
+      const rows = named.flatMap(({ value }) => value);
+      return named.some(({ inFound }) => inFound) || (rows.length > 0 && !hasIds(rows)) ? null : toRows(rows);
+    }
     others.push(...lists.filter(({ value, inList, inRows }) => !inRows && (value.length === 0 ? !inList : hasIds(value))));
-    level = level.flatMap(({ key, value, inList, inRows }) => {
-      if (!Array.isArray(value)) return Object.entries(inner(value)).map(([name, item]) => ({ key: name, value: item, inList, inRows }));
-      // Under "value" the rows are what was asked for. Under "boards" the groups may still come.
-      const isFound = hasIds(value);
-      return isFound && container.test(joined(key)) ? [] : value.map((item: unknown) => ({ key: "", value: item, inList: true, inRows: inRows || isFound }));
+    level = level.flatMap(({ key, value, inList, inRows, inFound }) => {
+      if (!Array.isArray(value)) return Object.entries(inner(value)).map(([name, item]) => ({ key: name, value: item, inList, inRows, inFound }));
+      // Under "value" the rows are probably what was asked for. Under "boards" the groups may still come.
+      const isRows = hasIds(value);
+      return value.map((item: unknown) => ({ key: "", value: item, inList: true, inRows: inRows || isRows, inFound: inFound || (isRows && container.test(joined(key))) }));
     });
   }
   const plain = others.filter(({ key }) => container.test(joined(key)));

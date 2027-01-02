@@ -3369,10 +3369,11 @@ test("what a setting takes is listed with the service's own tool, for the board 
   const tool = (slug: string, required: string[] = []) => ({ slug, name: slug, description: "", version: "7", tags: ["readOnlyHint"], input_parameters: { type: "object", required, properties: Object.fromEntries(required.map((name) => [name, { type: "integer" }])) } });
   const listed = [tool("ZORB_LIST_CAVES"), tool("ZORB_LIST_TUNNELS", ["idCave"])];
   let toolsFail = true;
+  let name = "Orb Found";
   let meanwhile: (() => void) | undefined;
   let caves: unknown = { caves: [{ id: 1, name: "Deep", owner: "sam@acme.test" }, { id: 2, name: "Dry", closed: true }] };
   const request = altered((path) => {
-    if (path.startsWith("/triggers_types?toolkit_slugs=zorb&")) return { items: zorbEvents.map((event) => ({ ...event, config })) };
+    if (path.startsWith("/triggers_types?toolkit_slugs=zorb&")) return { items: zorbEvents.map((event) => ({ ...event, name, config })) };
     if (path.startsWith("/tools?toolkit_slug=zorb&")) return toolsFail ? new Response("{}", { status: 503 }) : { items: listed };
     if (path === "/tools/execute/ZORB_LIST_CAVES") void meanwhile?.();
     if (path === "/toolkits/zorb") return { slug: "zorb", meta: { version: "7" } };
@@ -3390,6 +3391,18 @@ test("what a setting takes is listed with the service's own tool, for the board 
   expect(await listTools()).toEqual([undefined, undefined]);
   vi.setSystemTime(Date.now() + 6 * 60_000);
   expect(await listTools()).toEqual(["ZORB_LIST_CAVES", "ZORB_LIST_TUNNELS"]);
+  // When they fail later, the events are the new ones with the tools from before, and nobody waits for the same failure again.
+  const reads = () => request.mock.calls.filter(([url]) => String(url).includes("toolkit_slugs=zorb&")).length;
+  vi.setSystemTime(Date.now() + 25 * 60 * 60_000);
+  [toolsFail, name] = [true, "Orb Seen"];
+  const before25 = reads();
+  for (let visit = 0; visit < 2; visit++) expect(await listTools()).toEqual(["ZORB_LIST_CAVES", "ZORB_LIST_TUNNELS"]);
+  expect((await offered()).find((item) => item.connectionId === connectionId)!.events![0].name).toBe("Orb seen");
+  expect(reads()).toBe(before25 + 1);
+  [toolsFail, name] = [false, "Orb Found"];
+  vi.setSystemTime(Date.now() + 6 * 60_000);
+  expect(await listTools()).toEqual(["ZORB_LIST_CAVES", "ZORB_LIST_TUNNELS"]);
+  expect(reads()).toBe(before25 + 2);
 
   expect(await choices("cave_id")).toEqual([{ id: "1", name: "Deep" }]);
   expect(await choices("tunnel_id", { cave_id: "1" })).toEqual([{ id: "t", name: "North" }]);
@@ -3449,9 +3462,10 @@ test("what a setting takes is listed with the service's own tool, for the board 
   // A disconnected one takes its lists along, however many boards were looked at.
   await t.run(async (ctx) => { for (let board = 0; board < 120; board++) await ctx.db.insert("connectorEventChoices", { connectionId, setting: `tunnel_id:${board}`, options: [] }); });
   await asUser.mutation(connectors.disconnect, { projectId, connectionId });
+  // A deleted project disconnects all of its connections at once, so none reads its lists then.
   const left = (await choicesOf()).length;
-  await settle();
-  expect([left > 0, await choicesOf()]).toEqual([true, []]);
+  await settle(6000);
+  expect([left, await choicesOf()]).toEqual([120, []]);
 });
 
 // Closest: "an event of any connected service starts one thread…", whose prompt names nothing, and the variables of Convoy's own triggers in runs.test.ts.
@@ -4484,6 +4498,16 @@ test("what Composio has on ends up as the automations need it, whatever fails on
   expect([busy.mock.calls.filter(([url]) => String(url).endsWith("/upsert")).length, (await usage(automationId))?.error, (await sources())[0].asked]).toEqual([1, null, undefined]);
   await settle(45 * 60_000);
   expect((await usage(automationId))?.error).toBe("This event isn’t on yet, because Composio got too many requests. Save the automation again later. Composio says: “Slow down”");
+  // A save starts the retries over, and the ones from before it don't count anymore.
+  const again = async () => asUser.mutation(automations.update, { automationId, trigger, review: await reviewOf(automationId) });
+  const more = failing(429);
+  await again();
+  await settle(10 * 60_000);
+  const asks = () => more.mock.calls.filter(([url]) => String(url).endsWith("/upsert")).length;
+  expect(asks()).toBe(3);
+  await again();
+  await settle(90 * 60_000);
+  expect(asks()).toBe(3 + 4);
   // No clear answer: the same.
   const calls = failing(503);
   await asUser.mutation(automations.update, { automationId, trigger, review: await reviewOf(automationId) });

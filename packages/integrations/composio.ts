@@ -379,11 +379,15 @@ export function composio(key: string, request: typeof fetch = fetch) {
       // Services send much more about each board than its name, and only that is kept.
       const ask = async (items: typeof values) => {
         const answer = await tool({ version }, binding, { max: MAX_ANSWER, read: readExact })(slug, toInput(items));
-        return "error" in answer ? null : readRows(typeof answer.data === "string" ? readExact(answer.data) : answer.data, setting);
+        if ("error" in answer) throw refused();
+        return readRows(typeof answer.data === "string" ? readExact(answer.data) : answer.data, setting);
       };
       // The size of a page is a guess where the tool doesn't say how large it can be.
-      const isSize = ({ parent, value }: (typeof values)[number]) => parent === undefined && typeof value === "number";
-      const rows = (await ask(values)) ?? (values.some(isSize) ? await ask(values.filter((item) => !isSize(item))) : null);
+      const isGuess = ({ name, parent, value }: (typeof values)[number]) => parent === undefined && typeof value === "number" && !toSchema(inner(schema.properties)[name]).maximum;
+      const rows = await ask(values).catch((error: unknown) => {
+        if (values.some(isGuess) && error instanceof GatewayError && error.reason === "rejected" && !error.isBusy) return ask(values.filter((item) => !isGuess(item)));
+        throw error;
+      });
       if (!rows) throw refused();
       return rows;
     },

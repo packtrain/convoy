@@ -74,6 +74,20 @@ describe("organizations.members", () => {
       expect(await asOwner.query(api.organizations.members.getProfile, { userId: member._id })).toBeNull();
       expect(await ctx.asUser(member).query(api.organizations.members.getProfile, { userId: owner._id })).toBeNull();
     });
+
+    // Closest: the test above. Here the membership is still stored, as deleting an organization leaves it.
+    test("an organization that was deleted shows nobody's email, and another shared one still does", async () => {
+      const ctx = createTestContext();
+      const { user: owner, org, asUser: asOwner } = await ctx.setupOrg();
+      const { user: member, org: other } = await ctx.setupOrg();
+      await ctx.orgMember(org._id, member._id, OrgRole.MEMBER);
+      await ctx.t.run((run) => run.db.patch("organizations", org._id, { isDeleted: true, deletedAt: Date.now() }));
+      const ask = () => asOwner.query(api.organizations.members.getProfile, { userId: member._id });
+      expect(await ask()).toBeNull();
+
+      await ctx.orgMember(other._id, owner._id, OrgRole.MEMBER);
+      expect((await ask())?.email).toBe(member.email);
+    });
   });
 
   describe("updateRole", () => {
