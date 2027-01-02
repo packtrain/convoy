@@ -206,6 +206,8 @@ export const cliThreadSummaryValidator = v.object({
   hasPendingUserMessages: v.optional(v.boolean()),
   hasPendingInteraction: v.optional(v.boolean()),
   queueHeldAt: v.optional(v.number()),
+  // `getSummary` only: when a failed thread continues by itself (OS-3486).
+  continuesAt: v.optional(v.number()),
   profileName: v.optional(v.string()),
   // Whether the target machine has a live session right now. Informational: a
   // thread on an offline target stays pending until that CLI connects.

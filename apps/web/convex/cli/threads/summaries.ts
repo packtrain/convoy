@@ -15,6 +15,7 @@ import {
   type CliThreadSummary,
 } from "../lib/validators";
 import { getCliProfileById } from "../lib/cliProfilesRepo";
+import { getContinuesAt } from "../lib/cliScheduledMessagesRepo";
 import { getOnlineSessionForProfile } from "../lib/cliSessionsRepo";
 import { getOnDemandEnvironments, isProfileAvailable } from "../lib/environmentsRepo";
 import { getThreadStreamMetadata, listGroupRows, normalizeThreadId, paginateProjectThreads } from "./lib/cliThreadsRepo";
@@ -27,7 +28,8 @@ import { isContainerThread, isThreadDone } from "../lib/watchStatus";
 *
 * Reuses `getViewableThread` so a shared thread reads the same as on the web, and passes the
 * whole `principal` so a scoped key's project boundary is enforced. Cost: one get, plus — for
-* ordinary threads only — a profile get, an indexed session lookup and a stream metadata read.
+* ordinary threads only — a profile get, an indexed session lookup and a stream metadata read,
+* and for a failed one its pending scheduled messages (at most 20).
 */
 export const getSummary = query({
   args: {
@@ -61,13 +63,14 @@ export const getSummary = query({
       return toContainerSummary(thread);
     }
 
-    const [profile, session, { contextWindow }] = await Promise.all([
+    const [profile, session, { contextWindow }, continuesAt] = await Promise.all([
       getCliProfileById(ctx, thread.profileId),
       getOnlineSessionForProfile(ctx, thread.profileId),
       getThreadStreamMetadata(ctx, thread),
+      getContinuesAt(ctx, thread),
     ]);
     const targetOnline = isProfileAvailable(profile, session !== null, await getOnDemandEnvironments(ctx, [profile]));
-    return toThreadSummary(thread, profile, targetOnline, contextWindow);
+    return { ...toThreadSummary(thread, profile, targetOnline, contextWindow), continuesAt };
   },
 });
 

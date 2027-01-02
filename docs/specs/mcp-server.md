@@ -1671,6 +1671,11 @@ While the caller's own thread waits on a question an agent may answer, it adds
 `hasPendingInteraction` is true
 ([thread-subscriptions.md](thread-subscriptions.md#answering)).
 
+A failed thread with a pending usage-limit or API-error continuation adds
+`continuesAt` (Unix ms), so an agent doesn't start a replacement
+([scheduled-thread-messages.md](scheduled-thread-messages.md#usage-limit-continuation)).
+`list_threads` rows leave it out.
+
 It returns `contextWindow` too: `{ usedTokens, maxTokens, usedPercentage }`
 (OS-2664), read from the thread's `cliThreadStreamMetadata` row: one indexed
 read, since stream folds moved off the thread row (OS-2624). The

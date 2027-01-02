@@ -1248,6 +1248,10 @@ While your own thread waits on a question an agent may answer, it also returns
 `openQuestions`: each request's `requestId`, `askedAt` and `questions`. Answer
 one with [`answer_thread_question`](#answer_thread_question).
 
+A failed thread that Convoy will continue by itself, after a usage limit or an
+API error, also returns `continuesAt` (Unix milliseconds). Don't start a
+replacement for it. `list_threads` rows don't include the field.
+
 For a **thread group or workflow run** container, returns `kind`,
 `childCount`, `aggregateStatus` (`idle`, `running`, `needs_attention`,
 or `failed`), and `originThreadId` — and no target, because a container

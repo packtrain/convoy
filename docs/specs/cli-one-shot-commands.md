@@ -887,6 +887,8 @@ does not repeat". `--limit` takes a whole number from 1.
   "Thread not found or not accessible."
 - An ordinary thread prints `Model: <model> (effort: <effort>)`, with "machine
   default" for a `null` field (OS-2556).
+- A failed thread with a pending continuation prints `Continues by itself: <ISO
+  time>`; JSON has `continuesAt` in Unix ms (OS-3486).
 - A container prints group metadata — kind, children, group status, origin thread —
   and no runtime target, matching the summary tier's disjoint field sets. Group
   membership is `threads list <containerId>`'s answer, not this command's.

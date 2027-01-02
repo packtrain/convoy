@@ -70,10 +70,21 @@ export async function deletePendingScheduledMessagesForThread(ctx: MutationCtx, 
   }
 }
 
+/** A thread's pending automatic continuations, soonest first. */
+async function listPendingContinuations(ctx: Ctx, threadId: Id<"cliThreads">): Promise<Doc<"cliScheduledMessages">[]> {
+  const rows = await listPendingScheduledMessages(ctx, threadId, MAX_PENDING_SCHEDULED_MESSAGES);
+  return rows.filter((row) => row.sentBy?.kind === "usageLimit" || row.sentBy?.kind === "apiError");
+}
+
+/** When a failed thread continues by itself. Any other status has no answer: `fire` drops the row then (OS-3486). */
+export async function getContinuesAt(ctx: Ctx, thread: Doc<"cliThreads">): Promise<number | undefined> {
+  if (thread.status !== "failed") return undefined;
+  return (await listPendingContinuations(ctx, thread._id))[0]?.sendAt;
+}
+
 /** Cancel and delete a thread's pending automatic continuations; a manual send to a failed thread supersedes them (OS-2837). */
 export async function deletePendingContinuationsForThread(ctx: MutationCtx, threadId: Id<"cliThreads">): Promise<void> {
-  for (const row of await listPendingScheduledMessages(ctx, threadId, MAX_PENDING_SCHEDULED_MESSAGES)) {
-    if (row.sentBy?.kind !== "usageLimit" && row.sentBy?.kind !== "apiError") continue;
+  for (const row of await listPendingContinuations(ctx, threadId)) {
     if (row.scheduledFunctionId) {
       await ctx.scheduler.cancel(row.scheduledFunctionId);
     }

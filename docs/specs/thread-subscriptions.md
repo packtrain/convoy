@@ -138,6 +138,13 @@ Two more waits send nothing:
   characters. When it was cut, the message says so and points to the thread
   in Convoy, also when the tail held no text. `convoy threads messages` has
   the same cap, so it can't show more.
+- When a [continuation](scheduled-thread-messages.md#usage-limit-continuation) is
+  pending on the failed thread, the `failed` message adds after its first line:
+  "It continues by itself at <ISO time>. Don't start a replacement." (OS-3486).
+  Without it a coordinator starts a second thread, and both do the same work
+  after the reset. `deliver` runs after `fail` commits, so it reads the row
+  `fail` scheduled. With none pending (setting off, cap reached, deleted before
+  the delivery), the message has no such line.
 - After the last reply, a `finished` or `failed` message lists the reply's
   files: each name and the reference `convoy threads attach --reuse` takes, also
   when the reply has no text. See
@@ -290,7 +297,8 @@ answer it.
 - Per delivery: reads of the child, the subscriber, its profile, the
   owner's project access, the run's message and up to 40 chunk rows; writes of the queued
   message, its chunk, and the subscriber's thread row (as any send). The
-  child's row is written only when an entry is removed.
+  child's row is written only when an entry is removed. A `failed` delivery
+  also reads the child's pending scheduled messages (at most 20).
 - A question: one read of the child per blocking prompt in any thread. For a
   subscribed child, each delivery adds a read and a write of the request and a
   read of its session.

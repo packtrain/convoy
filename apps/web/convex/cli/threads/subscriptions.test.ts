@@ -3,6 +3,7 @@ import { api } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 import { withoutSystemFields } from "convex-helpers";
 import { createTestContext, setupFakeTimers } from "../../../convex-testing";
+import type { CliRunFailure } from "../../lib/contracts/validators";
 import { MAX_SUBSCRIPTION_FAILURES } from "./lib/cliThreadsRepo";
 
 setupFakeTimers();
@@ -75,9 +76,9 @@ async function finishRun(s: Setup, threadId: Id<"cliThreads">, reply?: string) {
   await drain(s.t);
 }
 
-async function failRun(s: Setup, threadId: Id<"cliThreads">, options: { drain?: boolean } = {}) {
+async function failRun(s: Setup, threadId: Id<"cliThreads">, options: { drain?: boolean; failure?: CliRunFailure } = {}) {
   const message = await startRun(s, threadId);
-  await s.t.mutation(api.cli.messages.fail, { messageId: message._id, sessionId: s.session._id, errorMessage: "Process exited with code 1", apiKey: s.apiKey });
+  await s.t.mutation(api.cli.messages.fail, { messageId: message._id, sessionId: s.session._id, errorMessage: "Process exited with code 1", apiKey: s.apiKey, ...(options.failure ? { failure: options.failure } : {}) });
   if (options.drain !== false) await drain(s.t);
   return message;
 }
@@ -208,6 +209,40 @@ describe("delivery (OS-3031)", () => {
     expect(await subscriptionMessages(s, s.spawner._id)).toEqual([]);
     await failRun(s, threadId);
     expect(firstLines(await subscriptionMessages(s, s.spawner._id))).toEqual([`Thread "Fix the login bug" (${threadId}) failed: Process exited with code 1.`]);
+  });
+
+  // Closest is the test above, whose failure names no reason, so nothing is ever scheduled after it.
+  test.each([
+    { reason: "usageLimit", preference: "continueAfterUsageLimit" },
+    { reason: "apiError", preference: "continueAfterApiError" },
+  ] as const)("a failed thread that continues by itself ($reason) says when, in the message and in get_thread (OS-3486)", async ({ reason, preference }) => {
+    const s = await setup();
+    const { threadId } = await s.spawn(["failed"]);
+    const read = () => s.ctx.mcpCall(s.apiKey, "get_thread", { threadId });
+    const lastMessage = async () => (await subscriptionMessages(s, s.spawner._id)).at(-1)?.text;
+
+    // Setting off; a message a person scheduled is not a continuation.
+    await s.asUser.mutation(api.cli.scheduledMessages.schedule, { threadId, content: "Check again", sendAt: Date.now() + 60_000 });
+    await failRun(s, threadId, { failure: { reason } });
+    expect(await lastMessage()).not.toContain("continues by itself");
+    expect(await read()).not.toHaveProperty("continuesAt");
+
+    await s.asUser.mutation(api.users.preferences.upsert, { [preference]: true });
+    await failRun(s, threadId, { failure: { reason } });
+    const pending = await s.asUser.query(api.cli.scheduledMessages.listPending, { threadId });
+    const { _id, sendAt } = pending.find((row) => row.sentBy?.kind === reason)!;
+    expect(await lastMessage()).toContain(`failed: Process exited with code 1.\n\nIt continues by itself at ${new Date(sendAt).toISOString()}. Don't start a replacement.`);
+    expect(await read()).toMatchObject({ status: "failed", continuesAt: sendAt });
+
+    // A thread that runs again drops the row at its send time, so it is no longer a promise.
+    await startRun(s, threadId);
+    expect(await read()).not.toHaveProperty("continuesAt");
+
+    // Deleted between the failure and the delivery.
+    await failRun(s, threadId, { drain: false });
+    await s.asUser.mutation(api.cli.scheduledMessages.remove, { scheduledMessageId: _id });
+    await drain(s.t);
+    expect(await lastMessage()).not.toContain("continues by itself");
   });
 
   test(`${MAX_SUBSCRIPTION_FAILURES} failed runs in a row end the subscription; a finished run resets the streak, whichever events were picked`, async () => {

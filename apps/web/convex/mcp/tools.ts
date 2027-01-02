@@ -2149,7 +2149,8 @@ export function getToolDefinitions(
         "A thread group or workflow run returns container metadata instead (kind, childCount, " +
         "aggregateStatus, originThreadId), has no target, and cannot be messaged — pass its ID to " +
         "list_threads for the members. When your own thread waits on a question an agent may answer, openQuestions lists " +
-        "each request's requestId, askedAt and questions; answer with answer_thread_question.",
+        "each request's requestId, askedAt and questions; answer with answer_thread_question. A failed thread with " +
+        "continuesAt (Unix ms) continues by itself at that time, so don't start a replacement.",
       inputSchema: {
         type: "object",
         properties: {

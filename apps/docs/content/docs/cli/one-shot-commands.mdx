@@ -105,6 +105,8 @@ thread when the new one finishes or fails, with its last reply, is stopped, or
 asks a question. `--subscribe failed,stopped` picks the events. Five failed runs
 in a row end it, and `convoy threads unsubscribe <threadId>` stops it sooner.
 `convoy threads subscribe <threadId>` subscribes to a thread you already started.
+When a failed thread will continue by itself after a usage limit or an API error,
+the message says at what time.
 
 An agent can answer another thread's question when you ask it to:
 `convoy threads answer <threadId> --request <requestId> --answer "<text>"`.
