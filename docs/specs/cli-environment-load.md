@@ -19,6 +19,10 @@ the member sends it. Queueing under pressure is OS-3290.
 | `convoy environment list` | Level, running and queued threads, CPU, memory |
 | MCP `list_cli_profiles` | `load`: `calm`, `busy` or `overloaded` |
 
+Hovering over a status dot for 600 ms shows whether the machine is online
+and how busy it is, if measured. Leaving sooner cancels the tooltip. This
+UI hint uses the existing load level and needs no new CLI command.
+
 The dot is gray when offline, green when calm or not measured, amber when busy,
 red when overloaded. Screen readers get the dot's state. The profile dot also turns
 gray while the member's worker is down. The card, row description and

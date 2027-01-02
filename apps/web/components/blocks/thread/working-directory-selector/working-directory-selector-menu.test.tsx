@@ -91,3 +91,24 @@ test("sending without a repository on a team machine opens the menu on its repos
   act(() => { expect(ref.current?.hold()).toBe(false); });
   expect(screen.getByRole("option", { name: /api/ })).toBeDefined();
 });
+
+// The all-repositories tooltip test uses the keyboard and a profile without load data.
+test("the busy dot explains machine load only after a sustained hover", async () => {
+  const busy = { ...profiles[1], environment: { name: "Box", mode: "shared" as const, isOnline: true, loadLevel: "busy" as const } };
+  render(<WorkingDirectorySelector profiles={[busy]} profileId="box" pathId="api" onChange={vi.fn()} />);
+  const dot = screen.getByText("online, busy").previousElementSibling!;
+  vi.useFakeTimers();
+  try {
+    fireEvent.pointerMove(dot);
+    act(() => vi.advanceTimersByTime(500));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.pointerLeave(dot);
+    act(() => vi.advanceTimersByTime(600));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.pointerMove(dot);
+    await act(async () => vi.advanceTimersByTime(600));
+    expect(screen.getByRole("tooltip").textContent).toContain("Online. This machine is busy.");
+  } finally {
+    vi.useRealTimers();
+  }
+});
