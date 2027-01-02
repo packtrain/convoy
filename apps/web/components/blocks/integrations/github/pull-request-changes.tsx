@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { getErrorMessage } from "@/lib/errors";
+import { cn } from "@/lib/utils";
 import { useFileTreeSide } from "@/lib/threads/changes-view-prefs";
 import { diffLinesQuote, type CodeCitation } from "@/components/blocks/thread/thread-quotes";
 import { toSectionFile, toUnifiedPatch, type PullRequestDiff, type PullRequestDiffFile } from "./github-patch";
@@ -131,10 +132,25 @@ export function PullRequestChanges({
   }
   useEffect(() => {
     if (!reveal) return;
-    const frame = requestAnimationFrame(() =>
-      scroller.current?.querySelector(`[data-pending-comment="${reveal.id}"]`)?.scrollIntoView({ block: "center" })
-    );
-    return () => cancelAnimationFrame(frame);
+    const comment = () => scroller.current?.querySelector<HTMLElement>(`[data-pending-comment="${reveal.id}"]`);
+    const center = () => comment()?.scrollIntoView({ block: "center" });
+    // The files above render late and push the comment away, so it is centered again until the reader acts.
+    const resizes = new ResizeObserver(center);
+    const frame = requestAnimationFrame(() => {
+      center();
+      comment()?.focus({ preventScroll: true });
+      for (const section of sections.current.values()) resizes.observe(section);
+    });
+    const listening = new AbortController();
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      resizes.disconnect();
+      listening.abort();
+    };
+    for (const event of ["wheel", "touchmove", "pointerdown", "keydown"]) {
+      document.addEventListener(event, stop, { capture: true, passive: true, signal: listening.signal });
+    }
+    return stop;
   }, [reveal]);
 
   return (
@@ -193,7 +209,7 @@ export function PullRequestChanges({
             if (activeTab === path) setActiveTab(null);
           }}
         />
-        <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
+        <div ref={scroller} className={cn("min-h-0 flex-1 overflow-auto", isMobile && "pb-(--mobile-nav-clearance)")}>
           {diff.partial ? (
             <p className="border-b px-4 py-2 text-xs text-muted-foreground">
               Some changes aren&apos;t shown here.{" "}

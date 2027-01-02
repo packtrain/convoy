@@ -342,7 +342,7 @@ function ChangesViewForCheckout({ profileId, pathId, folder }: WorktreeChangesVi
             ) : (
               <div className="flex min-h-0 flex-col">
                 <FileTabStrip activeTab={state.activeTab} openPaths={state.openPaths} onSelect={state.selectTab} onClose={state.closeFileTab} />
-                <div className="min-h-0 flex-1 overflow-y-auto">
+                <div className={cn("min-h-0 flex-1 overflow-y-auto", isMobile && "pb-(--mobile-nav-clearance)")}>
                   <WorktreeChangesBody
                     state={state}
                     diffOptions={diffOptions}

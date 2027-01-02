@@ -207,7 +207,10 @@ the label and keeps its own rule, where only Reviewed files start folded.
   `generated` folder too, because a reviewer should read them.
 - A folded file in the PR's Diff tab shows how many line comments it hides,
   posted and pending, as a count in its header. Outdated comments have no line
-  in the diff and don't count.
+  in the diff and don't count. The count also describes the header's button to
+  a screen reader.
+- In a narrow header (a phone, a thread's side panel) the folder is cut before
+  the file name, and the label is there only for screen readers.
 - `useSectionCollapse` (`patch-file-sections.tsx`) holds the fold state on all
   these screens. Collapse all folds every file. Expand all opens every file,
   generated ones too. The toolbar button reads "Collapse all" on a new diff, so
@@ -215,7 +218,9 @@ the label and keeps its own rule, where only Reviewed files start folded.
 - A jump to a folded file opens it: a row in the file tree or the Changes card,
   and "Go to comment" in the PR's review popover, also when the jump is what
   opens the tab. "Go to comment" mounts that file's diff at once (`eager`),
-  since its comment can't be scrolled to before. Picking the same Changes card
+  since its comment can't be scrolled to before, and moves focus to the
+  comment. Files above it render late, so the comment is centered again as they
+  grow, until the reader scrolls, clicks or presses a key. Picking the same Changes card
   row again opens the file again. Coming back to the Diff tab, or Refresh,
   doesn't repeat the last jump.
 - The fold state is not stored. A diff that opens again starts with its

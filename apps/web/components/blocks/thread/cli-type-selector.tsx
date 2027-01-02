@@ -317,12 +317,16 @@ export function CliTypeSelector({
       </CopyCommandRow>
     ) : null;
     const updateCommand = modelOptions.some((option) => option.updateTo) ? getCliUpdateCommand(slug) : undefined;
+    const installed = getAvailableCli(availableClis, slug)?.version;
     const updateSection = updateCommand ? (
       <CopyCommandRow command={updateCommand} copied="Update command copied" className="items-start [&>svg]:mt-0.5">
         <CircleArrowUp aria-hidden className="size-3.5 text-muted-foreground" />
         <span className="min-w-0">
           <span className="sr-only">Copy command. </span>
-          For the newest models, run <code className="font-mono whitespace-nowrap">{updateCommand}</code>, then reconnect this machine.
+          <span className="block">{`This machine has ${CLI_TYPE_MAP[slug]} ${installed}.`}</span>{" "}
+          <span className="block">
+            Run <code className="font-mono whitespace-nowrap">{updateCommand}</code>, then reconnect it.
+          </span>
         </span>
       </CopyCommandRow>
     ) : null;
@@ -368,7 +372,6 @@ export function CliTypeSelector({
     const renderModelItem = (option: (typeof modelOptions)[number]) => {
       const model = option.value;
       const modelTooltip = getCliModelTooltip(slug, model);
-      const installed = getAvailableCli(availableClis, slug)?.version;
       return (
         <SheetMenuItem
           key={model}
@@ -391,7 +394,7 @@ export function CliTypeSelector({
             <span>{option?.label ?? model}</span>
             {option.updateTo ? (
               <span className="w-full text-xs text-muted-foreground">
-                {`Works best with ${CLI_TYPE_MAP[slug]} ${option.updateTo} or later. This machine has ${installed}.`}
+                {`Works best with ${CLI_TYPE_MAP[slug]} ${option.updateTo} or later.`}
               </span>
             ) : null}
             {modelTooltip ? (
@@ -605,6 +608,7 @@ export function CliTypeSelector({
       );
       return (
         <>
+          {matches.some((option) => option.updateTo) ? updateSection : null}
           {searchInput}
           {matches.length > 0 ? (
             matches.map(renderModelItem)
@@ -871,7 +875,7 @@ export function CliTypeSelector({
                   disabled={disabled || isDisabled}
                   triggerClassName={cn(value === slug && "bg-accent/50")}
                   contentDescribedBy={runtimeNoticeDescription(slug)}
-                  // The login line sets its own width (OS-2654); version notes wrap to two lines at w-72 (OS-3488).
+                  // The login line sets its own width (OS-2654); a version note fits on one line at w-72 (OS-3488).
                   contentClassName={cn("max-h-[70vh] overflow-y-auto", outdated ? "w-72" : signedOut ? "w-max min-w-56" : "w-56")}
                   trigger={row}
                 >

@@ -115,6 +115,8 @@ interface PatchFileSectionProps {
   onToggle: (path: string) => void;
   /** Lets the host scroll to a file; called with null on unmount. */
   registerSection: (path: string, element: HTMLElement | null) => void;
+  /** ID of the text in `actions` that describes the fold button, e.g. how many comments it hides. */
+  describedBy?: string;
   /** Header buttons after the ±counts. */
   actions?: ReactNode;
   /** Expanded body of a non-binary file: the `PatchDiff` or a note. */
@@ -124,29 +126,40 @@ interface PatchFileSectionProps {
 }
 
 /** One collapsible per-file section with a sticky header: chevron, path, Generated label, ±counts, actions. */
-export function PatchFileSection({ file, patch, collapsed, eager, onToggle, registerSection, actions, children, binaryBody }: PatchFileSectionProps) {
+export function PatchFileSection({ file, patch, collapsed, eager, onToggle, registerSection, describedBy, actions, children, binaryBody }: PatchFileSectionProps) {
   const { dir, base } = splitPath(file.path);
   const Chevron = collapsed ? ChevronRight : ChevronDown;
   return (
     <section ref={(element) => registerSection(file.path, element)}>
-      <div className="sticky top-0 z-10 flex items-center gap-1.5 border-b border-border bg-background px-2 py-1.5">
+      <div className="@container sticky top-0 z-10 flex items-center gap-1.5 border-b border-border bg-background px-2 py-1.5">
         <button
           type="button"
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
           onClick={() => onToggle(file.path)}
           aria-expanded={!collapsed}
+          aria-describedby={describedBy}
         >
           <Chevron className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 truncate font-mono text-xs" title={file.path}>
-            <span className="text-muted-foreground">{dir}</span>
-            <span className={cn(file.kind === "deleted" && "line-through")}>{base}</span>
+          {/* The folder gives way first, down to "a…/", so the file name stays readable. */}
+          <span className="flex min-w-0 font-mono text-xs" title={file.path}>
+            {dir && (
+              <>
+                <span className="min-w-[2ch] truncate text-muted-foreground">{dir.slice(0, -1)}</span>
+                <span className="text-muted-foreground">/</span>
+              </>
+            )}
+            <span className={cn("shrink-0 truncate", dir ? "max-w-[calc(100%-3ch)]" : "max-w-full", file.kind === "deleted" && "line-through")}>{base}</span>
           </span>
           {/* The space keeps the button's name from reading "pnpm-lock.yamlGenerated". */}
           {" "}
           {isGeneratedFile(file.path) && (
-            <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
-              Generated
-            </Badge>
+            <>
+              <Badge aria-hidden variant="secondary" className="hidden h-4 px-1.5 text-[10px] @md:inline-flex">
+                Generated
+              </Badge>
+              {/* A narrow header has no room for the badge. */}
+              <span className="sr-only">Generated</span>
+            </>
           )}
         </button>
         <span className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums">

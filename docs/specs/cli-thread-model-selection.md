@@ -125,11 +125,13 @@ slot: a new slot names its version, or `undefined` when Anthropic documents
 none.
 
 - When the machine's Claude Code is older, the model's row in the picker adds
-  a muted line: "Works best with Claude Code 2.1.354 or later. This machine
-  has 2.1.340." The row stays selectable.
+  a muted line: "Works best with Claude Code 2.1.354 or later." The row stays
+  selectable.
 - When at least one model has that line, the Claude Code menu opens with a row
-  that copies `claude update`. It also says to reconnect the machine, because
-  the CLI reads the version only when it connects.
+  that copies `claude update`: "This machine has Claude Code 2.1.340. Run
+  `claude update`, then reconnect it." It says to reconnect because the CLI
+  reads the version only when it connects. A model search keeps the row while
+  a result has the line.
 - An unknown version, or no machine, shows nothing. Last used and Favorites
   rows, the closed trigger and the `@` menu don't show the note.
 - The option carries the version as `updateTo`, computed from

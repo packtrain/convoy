@@ -1972,6 +1972,17 @@ describe("PullRequestReader reviews (OS-2186)", () => {
     expect(screen.getByRole("tab", { name: "Diff" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.queryByRole("dialog", { name: "Finish your review" })).toBeNull();
 
+    // A jump to a comment that is being edited lands in its editor, with the new text kept.
+    fireEvent.click(screen.getByRole("button", { name: "Edit pending comment" }));
+    writeLineComment("Rename this, please");
+    fireEvent.click(reviewButton());
+    fireEvent.click(within(popover()).getByRole("button", { name: /^Pending comments/ }));
+    fireEvent.click(within(popover()).getByRole("button", { name: "Go to comment on src/search.ts" }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    const editing = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Line comment" });
+    expect(document.activeElement).toBe(editing);
+    expect(editing.value).toBe("Rename this, please");
+
     fireEvent.click(reviewButton());
     fireEvent.change(within(popover()).getByRole("textbox", { name: "Review comment" }), { target: { value: "Overall fine" } });
     fireEvent.click(within(popover()).getByRole("button", { name: "Discard review" }));
@@ -1990,6 +2001,7 @@ describe("PullRequestReader reviews (OS-2186)", () => {
     expect(screen.queryByText(/\+left-pad/)).toBeNull();
     // The header counts the comments the fold hides.
     expect(await screen.findByTitle("1 comment")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "pnpm-lock.yaml Generated", description: "1 comment" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "pnpm-lock.yaml Generated" }));
     expect(screen.getByText(/\+left-pad/)).toBeTruthy();
     expect(screen.getByText("Is this needed?")).toBeTruthy();
@@ -2004,10 +2016,38 @@ describe("PullRequestReader reviews (OS-2186)", () => {
     fireEvent.click(within(list).getByRole("button", { name: /^Pending comments/ }));
     // As far down a long diff: the browser never reports the file as near the viewport.
     vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+    const watchers = new Map<object, () => void>();
+    const resizeFiles = () => watchers.forEach((callback) => callback());
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private callback: () => void) {}
+      observe(element: Element) { if (element.tagName === "SECTION") watchers.set(this, this.callback); }
+      unobserve() {}
+      disconnect() { watchers.delete(this); }
+    });
     fireEvent.click(within(list).getByRole("button", { name: "Go to comment on pnpm-lock.yaml" }));
     await waitFor(() => expect((vi.mocked(Element.prototype.scrollIntoView).mock.contexts.at(-1) as HTMLElement | undefined)?.dataset.pendingComment).toBeTruthy());
     expect(screen.getByText(/\+left-pad/)).toBeTruthy();
     expect(screen.getByText("Why this one?")).toBeTruthy();
+    // Focus lands on the comment and stays there once the popover has closed.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "Pending comment on line 1" }));
+    // The files above grow as they render, so the jump keeps the comment in view until the reader scrolls.
+    const scrolls = () => vi.mocked(Element.prototype.scrollIntoView).mock.calls.length;
+    const before = scrolls();
+    resizeFiles();
+    expect(scrolls()).toBe(before + 1);
+    fireEvent.wheel(screen.getByText("Why this one?"));
+    resizeFiles();
+    expect(scrolls()).toBe(before + 1);
+
+    // Scrolling before the jump's first frame cancels it.
+    fireEvent.click(reviewButton());
+    fireEvent.click(within(popover()).getByRole("button", { name: /^Pending comments/ }));
+    fireEvent.click(within(popover()).getByRole("button", { name: "Go to comment on pnpm-lock.yaml" }));
+    fireEvent.wheel(document.body);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    resizeFiles();
+    expect(scrolls()).toBe(before + 1);
 
     // The jump is done: Refresh doesn't repeat it, and neither does coming back to the tab.
     fireEvent.click(screen.getByRole("button", { name: "Refresh from GitHub" }));

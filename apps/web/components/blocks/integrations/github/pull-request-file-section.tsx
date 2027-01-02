@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useId, useMemo, type ReactNode } from "react";
 import type { DiffLineAnnotation, SelectedLineRange } from "@pierre/diffs";
 import { PatchDiff } from "@pierre/diffs/react";
 import { FileText, MessageSquare } from "lucide-react";
@@ -78,6 +78,8 @@ export function PullRequestFileSection<T>({
   lineComments?: FileLineComments<T>;
 }) {
   const patch = toUnifiedPatch(file);
+  const countId = useId();
+  const hiddenComments = collapsed ? (lineComments?.count ?? 0) : 0;
   const onComment = lineComments?.onComment;
   const path = file.path;
   const diffOptions = useMemo(
@@ -103,13 +105,14 @@ export function PullRequestFileSection<T>({
       eager={eager}
       onToggle={onToggle}
       registerSection={registerSection}
+      describedBy={hiddenComments ? countId : undefined}
       actions={
         <>
-          {collapsed && lineComments?.count ? (
-            <span className="ml-2 flex items-center gap-1 text-xs text-muted-foreground tabular-nums" title={commentsLabel(lineComments.count)}>
+          {hiddenComments ? (
+            <span className="ml-2 flex items-center gap-1 text-xs text-muted-foreground tabular-nums" title={commentsLabel(hiddenComments)}>
               <MessageSquare aria-hidden className="size-3.5" />
-              <span aria-hidden>{lineComments.count}</span>
-              <span className="sr-only">{commentsLabel(lineComments.count)}</span>
+              <span aria-hidden>{hiddenComments}</span>
+              <span id={countId} className="sr-only">{commentsLabel(hiddenComments)}</span>
             </span>
           ) : null}
           {onReviewedChange ? (
