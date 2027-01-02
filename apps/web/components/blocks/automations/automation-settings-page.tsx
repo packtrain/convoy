@@ -925,7 +925,7 @@ function AutomationForm({
         <Button variant="outline" asChild>
           <AppLink href={listHref}>Cancel</AppLink>
         </Button>
-        <Button disabled={readOnly || saving || leaving || (unchanged && !canRetry) || (startsThread && check.invalid) || (usesComposer && (actionChanged || triggerChanged) && profilesLoading)} onClick={() => void save()}>
+        <Button disabled={readOnly || saving || confirming || leaving || (unchanged && !canRetry) || (startsThread && check.invalid) || (usesComposer && (actionChanged || triggerChanged) && profilesLoading)} onClick={() => void save()}>
           {automation ? "Save" : "Create automation"}
         </Button>
       </SettingsActions>

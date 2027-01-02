@@ -1191,12 +1191,14 @@ describe("AutomationSettingsPage", () => {
       };
       open();
       expect(screen.getByRole("alert").textContent).toBe("This automation doesn’t start on Linear events until you allow it.Allow");
-      confirmMock.mockResolvedValueOnce("3.a.b");
+      let allowed = (_review: string) => {};
+      confirmMock.mockReturnValueOnce(new Promise((resolve) => (allowed = resolve)));
       fireEvent.click(row("Allow"));
       await waitFor(() => expect(confirmMock).toHaveBeenLastCalledWith({ automationId: "auto_1", review: "3.a" }));
-      await act(async () => {});
-      // The admin's own click changed what the page is for, so an edit after it still saves.
+      // The admin's own click changes what the page is for, so an edit waits for the answer, and then saves.
       fireEvent.click(screen.getByLabelText("Background thread"));
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+      await act(async () => allowed("3.a.b"));
       fireEvent.click(row("Save"));
       await waitFor(() => expect(updateMock).toHaveBeenLastCalledWith(expect.objectContaining({ review: "3.a.b" })));
       fireEvent.click(screen.getByLabelText("Background thread"));
