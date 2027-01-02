@@ -239,6 +239,8 @@ export const remove = mutation({
     if (!comment) {
       return null; // Idempotent
     }
+    // A deleted artifact's comments go right after it.
+    if (!(await getArtifactById(ctx, comment.artifactId))) return null;
 
     const isAuthor = comment.authorId === user._id;
 

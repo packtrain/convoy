@@ -23,6 +23,10 @@ and a right-click on an unselected row also select without it. The count
 reads "1 task selected" or "N tasks selected". The subtask table in the task
 sidebar follows the same rule.
 
+Its frame, count, and Clear button are `SelectionToolbar`
+(`components/custom/selection-toolbar.tsx`), which the
+[Artifacts page](project-artifacts.md#selecting-several) uses too.
+
 The toolbar exposes:
 
 - Mark complete

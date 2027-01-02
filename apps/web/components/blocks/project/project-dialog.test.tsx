@@ -78,7 +78,7 @@ describe("ProjectDialog", () => {
 
     render(<ProjectDialog organizationId="org_1" dialog={dialog} onSuccess={onSuccess} />);
     fireEvent.click(screen.getByRole("button", { name: "Select color" }));
-    fireEvent.click(await screen.findByRole("button", { name: "#fca5a5" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Light red" }));
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     await submitProjectForm();
 

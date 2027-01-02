@@ -527,6 +527,10 @@ describe("artifactComments", () => {
   });
 
   describe("artifact deletion cascade", () => {
+    // The artifact goes at once, what it held in scheduled runs (docs/specs/project-artifacts.md#artifactversions-and-artifactversioncontents-new).
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
     test("deleteTaskArtifact deletes the artifact's comments", async () => {
       const { asUser, t, artifactId } = await setupArtifact();
       const rootId = await asUser.mutation(api.artifacts.artifactComments.create, {
@@ -534,9 +538,13 @@ describe("artifactComments", () => {
         content: "root",
         anchor,
       });
-      await asUser.mutation(api.artifacts.artifactComments.reply, { parentId: rootId, content: "reply" });
+      // More than one run deletes.
+      for (let index = 0; index < 51; index++) await asUser.mutation(api.artifacts.artifactComments.reply, { parentId: rootId, content: "reply" });
 
       await asUser.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId });
+      // Removing one that is about to go is as good as done.
+      expect(await asUser.mutation(api.artifacts.artifactComments.remove, { commentId: rootId })).toBeNull();
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
 
       const remaining = await t.run(async (runCtx) => runCtx.db.query("artifactComments").collect());
       expect(remaining).toHaveLength(0);
@@ -552,6 +560,7 @@ describe("artifactComments", () => {
       await asUser.mutation(api.artifacts.artifactComments.reply, { parentId: rootId, content: "reply" });
 
       await t.mutation(internal.tasks.core.permanentlyDelete, { taskId: task._id });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
 
       const remaining = await t.run(async (runCtx) => runCtx.db.query("artifactComments").collect());
       expect(remaining).toHaveLength(0);

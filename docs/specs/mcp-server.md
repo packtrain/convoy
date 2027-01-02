@@ -475,14 +475,19 @@ names and arguments keep "project".
 | `move_tasks_to_list` | Move one or more existing tasks into an active project List | Yes* |
 | `delete_task` | Soft-delete a task | Sometimes** |
 | `run_recurring_task` | Run a Recurring task, checking first if configured | Sometimes** |
-| `list_artifacts` | List a task's document artifacts, or without `taskId` the project's own (first 100); each with its `preview`, if any | Sometimes** |
+| `list_artifacts` | List a task's document artifacts, or without `taskId` the project's own (first 100), `folderId` for one folder; each with its `preview`, if any | Sometimes** |
 | `get_artifact` | Get one artifact by ID, optionally with comment threads, or one of its versions with `versionId` | No |
 | `list_artifact_versions` | List an artifact's versions, newest (current) first, first 100, without content | No |
-| `create_artifact` | Create a document artifact (markdown or html) on a task, or with `project: true` or `visibility` on the project; with neither in a thread, the agent default; `preview` for html | Sometimes** |
+| `create_artifact` | Create a document artifact (markdown or html) on a task, or with `project: true`, `visibility` or `folderId` on the project; with neither in a thread, the agent default; `preview` for html | Sometimes** |
 | `update_artifact` | Update artifact name, content, html `preview`, and a project artifact's `visibility` (owner only) | No |
 | `replace_in_artifact` | Replace an exact string in artifact content | No |
-| `move_artifact` | Move an artifact to another task in the same project, or to the project with `taskId: null` | Sometimes** |
-| `delete_artifact` | Delete an artifact | No |
+| `move_artifact` | Move one or several artifacts to another task in the same project, to the project with `taskId: null`, or to a folder with `folderId` | Sometimes** |
+| `delete_artifact` | Delete one or several artifacts | No |
+| `list_artifact_folders` | List the project's artifact folders in `parentId`, or at the root, or find them by name with `search` | Yes* |
+| `create_artifact_folder` | Create a folder for project artifacts, in `parentId` or at the root, where `visibility` can make it private | Yes* |
+| `update_artifact_folder` | Rename an artifact folder or change its color | No |
+| `move_artifact_folder` | Move one or several artifact folders into another one, or to the root | No |
+| `delete_artifact_folder` | Delete one or several empty artifact folders | No |
 | `list_artifact_comments` | List an artifact's comment threads | No |
 | `create_artifact_comment` | Comment on a text snippet in a markdown artifact | No |
 | `reply_to_artifact_comment` | Reply to a root artifact comment | No |
@@ -1392,10 +1397,11 @@ message as an error.
 
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
-| `taskId` | string | Yes | Task ID or ref (e.g. `ABC-5`) |
+| `taskId` | string | No | Task ID or ref (e.g. `ABC-5`). Without it, the project's own artifacts |
+| `folderId` | string | No | Only the project artifacts directly in this folder; not with `taskId` |
 | `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
 
-Returns artifact summaries sorted by `updatedAt` descending.
+Returns artifact summaries sorted by `updatedAt` descending. Without `folderId` a project list covers every folder; an artifact in one carries its `folderId`.
 
 #### get_artifact
 
@@ -1423,6 +1429,7 @@ Returns up to 100 versions, newest first, without content: `_id`, `name`, `reaso
 | `taskId` | string | No | — | Task ID or ref (e.g. `ABC-5`) |
 | `project` | boolean | No | `false` | Create a project artifact; not with `taskId` |
 | `visibility` | string | No | `team` | `private` or `team`; implies `project` |
+| `folderId` | string | No | — | Project folder to create it in; implies `project`, not with `taskId`. Omit for the root. In a private folder the artifact is private, and `visibility: "team"` fails |
 | `preview` | string | No | — | Card summary, html only |
 | `projectId` | string | No | — | Required when resolving refs. Optional if configured via `?project=` URL parameter |
 | `name` | string | Yes | — | Artifact title |
@@ -1430,7 +1437,7 @@ Returns up to 100 versions, newest first, without content: `_id`, `name`, `reaso
 | `contentType` | string | No | `markdown` | `markdown` or `html`. Immutable after creation |
 | `runId` | string | No | — | Optional agent run identifier |
 
-`source` is automatically set to `"agent"` for MCP calls. A `projectId` alone, without `taskId`, `project` or `visibility`, is rejected, so the default can't land in another project. With neither `taskId` nor `project`, the server reads the call's thread context: the thread's attached task, else a private artifact of the thread's project, else an error ([project-artifacts.md](project-artifacts.md#agent-defaults)).
+`source` is automatically set to `"agent"` for MCP calls. A `projectId` alone, without `taskId`, `project`, `visibility` or `folderId`, is rejected, so the default can't land in another project. A `folderId` without a `projectId` uses the folder's own project. With none of `taskId`, `project`, `visibility` and `folderId`, the server reads the call's thread context: the thread's attached task, else a private artifact of the thread's project, else an error ([project-artifacts.md](project-artifacts.md#agent-defaults)).
 
 #### update_artifact
 
@@ -1468,8 +1475,10 @@ Semantics mirror targeted editor replacement:
 
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
-| `artifactId` | string | Yes | Artifact document ID |
-| `taskId` | string \| null | Yes | Target task ID or ref (e.g. `ABC-5`), or `null` for the project |
+| `artifactId` | string | This or `artifactIds` | Artifact document ID |
+| `artifactIds` | string[] | This or `artifactId` | Up to 100 artifact IDs |
+| `taskId` | string \| null | Unless `folderId` is given | Target task ID or ref (e.g. `ABC-5`), or `null` for the project |
+| `folderId` | string \| null | No | Target project folder, or `null` for the root. Implies `taskId: null`; fails with a task. A private folder takes only the caller's own artifacts and makes them private. A team Space's agent has no `folderId`, so its `taskId` is required |
 | `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
 
 Moves the artifact — it leaves the source task, taking its comments. The target
@@ -1480,11 +1489,32 @@ project artifact sent to the project stays private. See
 "Moving Artifacts Between Tasks" in `docs/specs/task-artifacts.md` and
 [project-artifacts.md](project-artifacts.md#moving).
 
+With `artifactIds` the call returns `{ moved, failed }`: an artifact that can't
+move stays, and `failed` lists it with its error, while the rest go through. The
+same goes for `delete_artifact`, which returns `{ removed, failed }`, and for the
+folder tools with `folderIds`. Rules:
+[project-artifacts.md](project-artifacts.md#several-at-once).
+
 #### delete_artifact
 
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
-| `artifactId` | string | Yes | Artifact document ID |
+| `artifactId` | string | This or `artifactIds` | Artifact document ID |
+| `artifactIds` | string[] | This or `artifactId` | Up to 100 artifact IDs |
+
+#### list_artifact_folders, create_artifact_folder, update_artifact_folder, move_artifact_folder, delete_artifact_folder
+
+| Tool | Params | Returns |
+|------|--------|---------|
+| `list_artifact_folders` | `parentId?`, `search?`, `projectId?` | The folders directly in `parentId` (absent: the root), by name, each with `_id`, `name`, `parentId`, `visibility`, `color`. With `search`, the ones in the whole project whose name matches, each also with `path`, the names of the folders above it; both arguments together are invalid. Other members' private folders are left out |
+| `create_artifact_folder` | `name`, `parentId?`, `visibility?`, `color?`, `projectId?` | `{ folderId }`; an error for a `visibility` other than the parent's |
+| `update_artifact_folder` | `folderId`, `name?`, `color?` (null clears it) | `null`; invalid without `name` or `color` |
+| `move_artifact_folder` | `folderId` or `folderIds`, `parentId` (null: the root) | `null`, or `{ moved, failed }` for `folderIds`; an error for the folder itself or one inside it, and between a Team and a private folder. A missing `parentId` is invalid, not the root |
+| `delete_artifact_folder` | `folderId` or `folderIds` | `null`, or `{ removed, failed }` for `folderIds`; an error while the folder holds a folder or an artifact. Former members' private files move to the root instead |
+
+Names can repeat, so every call takes IDs. A `parentId` or `folderId` that
+isn't a folder of the project fails with "Folder not found". Rules:
+[project-artifacts.md](project-artifacts.md#folders).
 
 #### list_artifact_comments
 

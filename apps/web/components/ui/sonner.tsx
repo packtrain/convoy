@@ -47,7 +47,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
           // min-w-0: without it a nowrap child (e.g. a truncated title in a
           // description) blows this flex item past the toast width.
           content: "!gap-0.5 min-w-0",
-          description: "!leading-5",
+          // A description can have a line per reason.
+          description: "!leading-5 whitespace-pre-line",
           // Sonner paints `[data-button]` with `--normal-text` as background,
           // which turns bright white in dark mode; match the dark outline button.
           actionButton:

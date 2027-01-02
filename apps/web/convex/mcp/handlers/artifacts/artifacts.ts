@@ -1,12 +1,14 @@
 import { api } from "../../../_generated/api";
+import type { Id } from "../../../_generated/dataModel";
 import { retryOnWriteConflict } from "../../../lib/collaboration/sync";
+import { ARTIFACT_BATCH_MAX } from "../../../lib/constants";
 import { should, throwInvalidParams } from "../../lib/should";
 import { resolveTaskIdOrRef } from "../../lib/tasks/resolution";
 import type { ToolHandler, ToolResult } from "../context";
 import { fetchArtifactCommentThreads } from "./artifactComments";
+import { requireListedFolder, VISIBILITIES } from "./artifactFolders";
 
 const MAX_LISTED_PROJECT_ARTIFACTS = 100;
-const VISIBILITIES = ["private", "team"] as const;
 
 export const handleListTaskArtifacts: ToolHandler = async ({
   ctx,
@@ -15,9 +17,14 @@ export const handleListTaskArtifacts: ToolHandler = async ({
   getProjectId,
 }) => {
   const taskIdentifier = should.beOptionalString(args, "taskId");
+  const folderId = should.beOptionalId<"artifactFolders">(args, "folderId");
+  if (taskIdentifier !== undefined && folderId !== undefined) throwInvalidParams("Pass taskId or folderId, not both: task artifacts are in no folder");
   if (taskIdentifier === undefined) {
+    const projectId = await getProjectId();
+    if (folderId !== undefined) await requireListedFolder({ ctx, apiKey }, projectId, folderId);
     const { page } = await ctx.runQuery(api.artifacts.artifacts.listProjectArtifacts, {
-      projectId: await getProjectId(),
+      projectId,
+      ...(folderId !== undefined && { folderId }),
       // ponytail: first page only; add a cursor arg when projects outgrow it.
       paginationOpts: { numItems: MAX_LISTED_PROJECT_ARTIFACTS, cursor: null },
       apiKey,
@@ -85,17 +92,20 @@ export const handleCreateTaskArtifact: ToolHandler = async ({
 }) => {
   const taskIdentifier = should.beOptionalString(args, "taskId");
   const visibility = should.beOptionalEnum(args, "visibility", VISIBILITIES);
+  const folderId = should.beOptionalId<"artifactFolders">(args, "folderId");
   const explicitProject = should.beOptionalBoolean(args, "project") === true;
   if (explicitProject && taskIdentifier !== undefined) throwInvalidParams("Pass taskId, or project: true, but not both");
-  if (taskIdentifier === undefined && !explicitProject && visibility === undefined && should.beOptionalString(args, "projectId") !== undefined) {
-    throwInvalidParams("projectId alone picks no target: pass project: true or visibility for a project artifact, or leave projectId out for the default");
+  const namesProject = should.beOptionalString(args, "projectId") !== undefined;
+  if (taskIdentifier === undefined && !explicitProject && visibility === undefined && folderId === undefined && namesProject) {
+    throwInvalidParams("projectId alone picks no target: pass project: true, visibility or folderId for a project artifact, or leave projectId out for the default");
   }
-  // Without a task a visibility means the project; neither leaves the agent default to the backend
-  // (docs/specs/project-artifacts.md#agent-defaults). With one, the backend rejects `private`.
+  // Without a task a visibility means the project, and a folder names its own. With none of them the backend applies
+  // the agent default (docs/specs/project-artifacts.md#agent-defaults). With a task, it rejects `private` and a folder.
+  const needsProject = folderId !== undefined ? namesProject : explicitProject || visibility !== undefined;
   const target =
     taskIdentifier !== undefined
       ? { taskId: await resolveTaskIdOrRef(ctx, apiKey, taskIdentifier, "taskId", getProjectId) }
-      : explicitProject || visibility !== undefined
+      : needsProject
         ? { projectId: await getProjectId() }
         : {};
   const name = should.beTrimmedString(args, "name");
@@ -107,6 +117,7 @@ export const handleCreateTaskArtifact: ToolHandler = async ({
   return ctx.runMutation(api.artifacts.artifacts.createTaskArtifact, {
     ...target,
     ...(visibility !== undefined && { visibility }),
+    ...(folderId !== undefined && { folderId }),
     name,
     ...(preview !== undefined && { preview }),
     ...(content !== undefined && { content }),
@@ -170,6 +181,9 @@ export const handleReplaceInTaskArtifact: ToolHandler = async ({ ctx, apiKey, at
   return result;
 };
 
+const beArtifacts = (args: Record<string, unknown>) => should.beIdOrIds<"artifacts">(args, "artifactId", "artifactIds", ARTIFACT_BATCH_MAX);
+const toItems = (ids: Id<"artifacts">[]) => ids.map((id) => ({ kind: "artifact" as const, id }));
+
 export const handleMoveTaskArtifact: ToolHandler = async ({
   ctx,
   apiKey,
@@ -177,26 +191,21 @@ export const handleMoveTaskArtifact: ToolHandler = async ({
   args,
   getProjectId,
 }) => {
-  const artifactId = should.beId<"artifacts">(args, "artifactId");
-  // Null moves it to the project (docs/specs/project-artifacts.md#mcp).
+  const artifacts = beArtifacts(args);
+  const folderId = should.beNullableId<"artifactFolders">(args, "folderId");
+  // Null moves it to the project, and so does a folder (docs/specs/project-artifacts.md#mcp).
   const taskId =
-    args.taskId === null
+    args.taskId === null || (args.taskId === undefined && folderId !== undefined)
       ? null
       : await resolveTaskIdOrRef(ctx, apiKey, should.beString(args, "taskId"), "taskId", getProjectId);
 
-  return ctx.runMutation(api.artifacts.artifacts.moveTaskArtifact, {
-    artifactId,
-    taskId,
-    apiKey,
-    attributionToken,
-  });
+  const to = { taskId, ...(folderId !== undefined && { folderId }), apiKey, attributionToken };
+  if ("id" in artifacts) return ctx.runMutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId: artifacts.id, ...to });
+  return ctx.runMutation(api.artifacts.batch.move, { items: toItems(artifacts.ids), ...to });
 };
 
 export const handleDeleteTaskArtifact: ToolHandler = async ({ ctx, apiKey, attributionToken, args }) => {
-  const artifactId = should.beId<"artifacts">(args, "artifactId");
-  return ctx.runMutation(api.artifacts.artifacts.deleteTaskArtifact, {
-    artifactId,
-    apiKey,
-    attributionToken,
-  });
+  const artifacts = beArtifacts(args);
+  if ("id" in artifacts) return ctx.runMutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId: artifacts.id, apiKey, attributionToken });
+  return ctx.runMutation(api.artifacts.batch.remove, { items: toItems(artifacts.ids), apiKey, attributionToken });
 };

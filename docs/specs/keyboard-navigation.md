@@ -33,6 +33,9 @@ can return focus to tasks. See [task list grouping](task-list-grouping.md).
 | T, then T/B/F/E/I/C/D     | Row selected / Row focused                                        | Set task type                                                     |
 | P / A / L / D / M         | Row selected / Row focused / Board card focused                   | Open the priority, assignee, label, due date or move-to-list picker |
 | I                         | Row selected / Row focused / Board card focused                   | Assign to me                                                      |
+| Escape                    | Artifacts page, files or folders selected (no menu or dialog open) | Clear the selection ([spec](project-artifacts.md#selecting-several)) |
+| Shift + arrow             | Artifacts page, file or folder focused (can edit)                 | Extend/contract the selection, in reading order                   |
+| Cmd/Ctrl + Backspace      | Artifacts page, files or folders selected (no menu or dialog open) | Delete the selection, after a confirm                            |
 | Escape                    | Artifact showing an older version (no menu open)                  | Back to the current version; takes precedence over closing the panel or drawer |
 | Escape                    | Task panel open (not while typing, no menu or dialog open)        | Close the task panel                                              |
 | J / K                     | Task panel open (not while typing, table does not own the key)    | Open the next / previous task in view order                       |

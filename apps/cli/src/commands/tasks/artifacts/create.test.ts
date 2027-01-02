@@ -85,6 +85,7 @@ describe("tasks artifacts create command", () => {
     createTaskArtifactCommand.setOptionValue("runId", undefined);
     createTaskArtifactCommand.setOptionValue("preview", undefined);
     createTaskArtifactCommand.setOptionValue("task", undefined);
+    createTaskArtifactCommand.setOptionValue("folder", undefined);
     createTaskArtifactCommand.setOptionValue("private", undefined);
     createTaskArtifactCommand.setOptionValue("team", undefined);
     createTaskArtifactCommand.setOptionValue("json", false);
@@ -186,6 +187,21 @@ describe("tasks artifacts create command", () => {
     expect(await run("private")).toEqual({ projectId: "proj_default", name: "Notes", visibility: "private", attributionToken: "signed.context" });
     expect(await run("team")).toEqual({ projectId: "proj_default", name: "Notes", visibility: "team", attributionToken: "signed.context" });
     vi.unstubAllEnvs();
+  });
+
+  it("--folder alone names the project, and says so; it takes no task", async () => {
+    createTaskArtifactCommand.setOptionValue("name", "Notes");
+    createTaskArtifactCommand.setOptionValue("folder", "folder_1");
+    query.mockReset().mockResolvedValue({ _id: "artifact_1", name: "Notes", visibility: "private", folderId: "folder_1" });
+    const run = (taskId?: string) => Reflect.get(createTaskArtifactCommand, "_actionHandler").call(createTaskArtifactCommand, [taskId]);
+    await expect(run("task_1")).rejects.toThrow("--folder is for project artifacts");
+    expect(mutation).not.toHaveBeenCalled();
+
+    const log = vi.spyOn(console, "log");
+    createTaskArtifactCommand.setOptionValue("private", true);
+    await run();
+    expect(mutation.mock.calls[0]?.[1]).toEqual({ name: "Notes", folderId: "folder_1", visibility: "private" });
+    expect(log.mock.calls.map(([line]) => String(line))).toContain("  Private project artifact in folder folder_1: only you and your agents see it");
   });
 
   it("says where a targetless create went, and outside a thread asks for a target before calling the server", async () => {

@@ -200,8 +200,8 @@ export async function deleteSyncedDoc(ctx: MutationCtx, id: string) {
   await deleteDocPresence(ctx, id);
 }
 
-/** Deletes a row's presence room. Viewing alone creates one, even for a row that can have no synced doc. */
-export async function deleteDocPresence(ctx: MutationCtx, id: string) {
+/** Viewing alone creates a presence room, even for a row that can have no synced doc. */
+async function deleteDocPresence(ctx: MutationCtx, id: string) {
   await presence.removeRoom(ctx, id);
 }
 

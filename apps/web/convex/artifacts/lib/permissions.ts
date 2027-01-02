@@ -13,6 +13,7 @@ import { ProjectPermission } from "../../../lib/authz/permissions";
 import { errors } from "../errors";
 import { errors as taskErrors } from "../../tasks/errors";
 import { getVisibleArtifactById, isArtifactVisibleTo } from "./artifactsRepo";
+import { getVisibleArtifactFolderById } from "./artifactFoldersRepo";
 import { getActiveTaskById, getTaskById } from "../../tasks/lib/tasksRepo";
 import { canHaveLiveDoc } from "./validators";
 
@@ -64,6 +65,26 @@ export async function requireWritableArtifact(ctx: MutationCtx, artifactId: Id<"
   const found = await requireArtifactAccess(ctx, artifactId, ProjectPermission.TASK_UPDATE, apiKey);
   ensure(found.task?.isArchived ?? false).isFalse(errors.ARTIFACT_ARCHIVED_READ_ONLY);
   return found;
+}
+
+/** Throws unless the folder exists for the caller, who may edit its project's artifacts (docs/specs/project-artifacts.md#folders). */
+export async function requireWritableArtifactFolder(ctx: MutationCtx, folderId: Id<"artifactFolders">, apiKey?: string) {
+  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey);
+  return { user, ...(await requireWritableArtifactFolderAs(ctx, principal, folderId)) };
+}
+
+/** `requireWritableArtifactFolder` for a principal already resolved. */
+export async function requireWritableArtifactFolderAs(ctx: MutationCtx, principal: ProjectAccessPrincipal, folderId: Id<"artifactFolders">) {
+  const folder = await ensure(getVisibleArtifactFolderById(ctx, folderId, getPrincipalUserId(principal))).notNull(errors.ARTIFACT_FOLDER_NOT_FOUND);
+  const { project } = await requireAuthorizedProject(ctx, principal, folder.projectId, ProjectPermission.TASK_UPDATE);
+  return { folder, project };
+}
+
+/** The folder a write puts something into: one the user can see, in this project. Callers have checked access to the project. */
+export async function requireArtifactFolderIn(ctx: MutationCtx, projectId: Id<"projects">, folderId: Id<"artifactFolders">, userId: Id<"users">) {
+  const folder = await ensure(getVisibleArtifactFolderById(ctx, folderId, userId)).notNull(errors.ARTIFACT_FOLDER_NOT_FOUND);
+  ensure(folder.projectId).eq(projectId, errors.ARTIFACT_FOLDER_NOT_FOUND);
+  return folder;
 }
 
 /** Live edits need a writable Markdown artifact. Format first: unarchiving would not make HTML editable. */

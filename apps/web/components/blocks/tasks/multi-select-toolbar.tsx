@@ -11,7 +11,6 @@ import {
   Tag,
   Trash2,
   User,
-  X,
 } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
 import type {
@@ -20,7 +19,7 @@ import type {
 } from "@/lib/tasks/types";
 import type { TaskAssigneeChange } from "@/lib/tasks/assignees";
 import { Button } from "@/components/ui/button";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { SelectionToolbar } from "@/components/custom/selection-toolbar";
 import { TooltipExt } from "../../custom/tooltip-ext";
 import { AssigneeSelector } from "./task-table/cells/assignee-selector";
 import { PriorityCell } from "./task-table/cells/priority-cell";
@@ -86,220 +85,197 @@ export function MultiSelectToolbar({
     onDueDateChange(resolvedDate ? resolvedDate.getTime() : null);
   };
   return (
-    <TooltipProvider delayDuration={300}>
-      <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1 bg-background border border-border rounded-full px-4 py-2 shadow-lg">
-        {/* Task count */}
-        <span className="text-sm font-medium text-foreground pr-2 whitespace-nowrap">
-          {selectedCount} {selectedCount === 1 ? "task" : "tasks"} selected
-        </span>
+    <SelectionToolbar label={`${selectedCount} ${selectedCount === 1 ? "task" : "tasks"} selected`} onClear={onClearSelection}>
+      {!readOnly && (
+        <>
+          {/* Mark complete */}
+          <TooltipExt content="Mark as complete">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 w-8 p-0 hover:bg-muted rounded-full"
+              onClick={onMarkComplete}
+              aria-label="Mark as complete"
+            >
+              <Check className="h-4 w-4 text-muted-foreground" />
+            </Button>
+          </TooltipExt>
 
-        {/* Divider */}
-        <div className="w-px h-5 bg-border mx-1" />
+          {/* Status dropdown */}
+          <TooltipExt content="Change status">
+            <StatusDropdownMenu
+              statuses={allowedStatuses}
+              onStatusChange={onStatusChange}
+              align="center"
+              side="top"
+              sideOffset={8}
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 px-2 hover:bg-muted rounded-full gap-1"
+                >
+                  <span className="text-sm text-muted-foreground">Status</span>
+                  <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                </Button>
+              }
+            />
+          </TooltipExt>
 
-        {!readOnly && (
-          <>
-            {/* Mark complete */}
-            <TooltipExt content="Mark as complete">
+          {taskListMove.projectId &&
+          taskListMove.isEnabled &&
+          taskListMove.moveSelectionToList ? (
+            <MoveToListDropdown
+              projectId={taskListMove.projectId}
+              resultsController={taskListMove.resultsController}
+              selectedListRef={taskListMove.selectedListRef}
+              onMoveToList={taskListMove.moveSelectionToList}
+              trigger={
+                <span>
+                  <TooltipExt content="Move selected to">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 px-2 hover:bg-muted rounded-full cursor-pointer gap-1"
+                      aria-label="Move selected to"
+                    >
+                      <ListTree className="size-4 text-muted-foreground" />
+                      <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                    </Button>
+                  </TooltipExt>
+                </span>
+              }
+            />
+          ) : null}
+
+          {/* Priority dropdown - reuses PriorityCell component */}
+          <TooltipExt content="Set priority">
+            <PriorityCell
+              onPriorityChange={onPriorityChange}
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 px-2 hover:bg-muted rounded-full gap-1"
+                  aria-label="Set priority"
+                >
+                  <Flag className="h-4 w-4 text-muted-foreground" />
+                  <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                </Button>
+              }
+              align="center"
+              side="top"
+              sideOffset={8}
+            />
+          </TooltipExt>
+
+          {/* Assignee dropdown - reuses AssigneeSelector component */}
+          <TooltipExt content="Assign to">
+            <AssigneeSelector
+              projectId={projectId}
+              onAssigneeChange={onAssigneeChange}
+              onInviteClick={onInviteClick}
+              onAddAgentClick={onAddAgentClick}
+              variant="icon"
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 px-2 hover:bg-muted rounded-full gap-1"
+                  aria-label="Assign to"
+                >
+                  <User className="h-4 w-4 text-muted-foreground" />
+                  <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                </Button>
+              }
+              align="center"
+              side="top"
+              sideOffset={8}
+            />
+          </TooltipExt>
+
+          {onLabelChange ? (
+            <TooltipExt content="Set label">
+              <TaskLabelPicker
+                projectId={projectId}
+                labels={labels}
+                value={null}
+                onChange={onLabelChange}
+                align="center"
+                side="top"
+                sideOffset={8}
+                trigger={() => (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Set label"
+                    className="h-8 px-2 hover:bg-muted rounded-full gap-1"
+                  >
+                    <Tag className="h-4 w-4 text-muted-foreground" />
+                    <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                  </Button>
+                )}
+              />
+            </TooltipExt>
+          ) : null}
+
+          {/* Due date picker */}
+          <TooltipExt content={dueDateTime ? "Change due date" : "Set due date"}>
+            <DateTimePicker
+              dateTime={dueDateTime}
+              setDateTime={handleSetDueDateTime}
+              variant="icon-or-date"
+              popoverSide="top"
+              popoverAlign="center"
+              mode="date"
+              dateFormat={DATE_FORMAT}
+              className="h-8 rounded-full hover:bg-muted"
+            />
+          </TooltipExt>
+
+          {/* Divider */}
+          <div className="w-px h-5 bg-border mx-1" />
+
+          {onUnarchive ? (
+            <TooltipExt content="Unarchive selected">
               <Button
                 variant="ghost"
                 size="sm"
                 className="h-8 w-8 p-0 hover:bg-muted rounded-full"
-                onClick={onMarkComplete}
-                aria-label="Mark as complete"
+                onClick={onUnarchive}
+                aria-label="Unarchive selected tasks"
               >
-                <Check className="h-4 w-4 text-muted-foreground" />
+                <ArchiveRestore className="h-4 w-4 text-muted-foreground" />
               </Button>
             </TooltipExt>
-
-            {/* Status dropdown */}
-            <TooltipExt content="Change status">
-              <StatusDropdownMenu
-                statuses={allowedStatuses}
-                onStatusChange={onStatusChange}
-                align="center"
-                side="top"
-                sideOffset={8}
-                trigger={
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 px-2 hover:bg-muted rounded-full gap-1"
-                  >
-                    <span className="text-sm text-muted-foreground">Status</span>
-                    <ChevronDown className="h-3 w-3 text-muted-foreground" />
-                  </Button>
-                }
-              />
-            </TooltipExt>
-
-            {taskListMove.projectId &&
-            taskListMove.isEnabled &&
-            taskListMove.moveSelectionToList ? (
-              <MoveToListDropdown
-                projectId={taskListMove.projectId}
-                resultsController={taskListMove.resultsController}
-                selectedListRef={taskListMove.selectedListRef}
-                onMoveToList={taskListMove.moveSelectionToList}
-                trigger={
-                  <span>
-                    <TooltipExt content="Move selected to">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-8 px-2 hover:bg-muted rounded-full cursor-pointer gap-1"
-                        aria-label="Move selected to"
-                      >
-                        <ListTree className="size-4 text-muted-foreground" />
-                        <ChevronDown className="h-3 w-3 text-muted-foreground" />
-                      </Button>
-                    </TooltipExt>
-                  </span>
-                }
-              />
-            ) : null}
-
-            {/* Priority dropdown - reuses PriorityCell component */}
-            <TooltipExt content="Set priority">
-              <PriorityCell
-                onPriorityChange={onPriorityChange}
-                trigger={
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 px-2 hover:bg-muted rounded-full gap-1"
-                    aria-label="Set priority"
-                  >
-                    <Flag className="h-4 w-4 text-muted-foreground" />
-                    <ChevronDown className="h-3 w-3 text-muted-foreground" />
-                  </Button>
-                }
-                align="center"
-                side="top"
-                sideOffset={8}
-              />
-            </TooltipExt>
-
-            {/* Assignee dropdown - reuses AssigneeSelector component */}
-            <TooltipExt content="Assign to">
-              <AssigneeSelector
-                projectId={projectId}
-                onAssigneeChange={onAssigneeChange}
-                onInviteClick={onInviteClick}
-                onAddAgentClick={onAddAgentClick}
-                variant="icon"
-                trigger={
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 px-2 hover:bg-muted rounded-full gap-1"
-                    aria-label="Assign to"
-                  >
-                    <User className="h-4 w-4 text-muted-foreground" />
-                    <ChevronDown className="h-3 w-3 text-muted-foreground" />
-                  </Button>
-                }
-                align="center"
-                side="top"
-                sideOffset={8}
-              />
-            </TooltipExt>
-
-            {onLabelChange ? (
-              <TooltipExt content="Set label">
-                <TaskLabelPicker
-                  projectId={projectId}
-                  labels={labels}
-                  value={null}
-                  onChange={onLabelChange}
-                  align="center"
-                  side="top"
-                  sideOffset={8}
-                  trigger={() => (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-label="Set label"
-                      className="h-8 px-2 hover:bg-muted rounded-full gap-1"
-                    >
-                      <Tag className="h-4 w-4 text-muted-foreground" />
-                      <ChevronDown className="h-3 w-3 text-muted-foreground" />
-                    </Button>
-                  )}
-                />
-              </TooltipExt>
-            ) : null}
-
-            {/* Due date picker */}
-            <TooltipExt content={dueDateTime ? "Change due date" : "Set due date"}>
-              <DateTimePicker
-                dateTime={dueDateTime}
-                setDateTime={handleSetDueDateTime}
-                variant="icon-or-date"
-                popoverSide="top"
-                popoverAlign="center"
-                mode="date"
-                dateFormat={DATE_FORMAT}
-                className="h-8 rounded-full hover:bg-muted"
-              />
-            </TooltipExt>
-
-            {/* Divider */}
-            <div className="w-px h-5 bg-border mx-1" />
-
-            {onUnarchive ? (
-              <TooltipExt content="Unarchive selected">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 w-8 p-0 hover:bg-muted rounded-full"
-                  onClick={onUnarchive}
-                  aria-label="Unarchive selected tasks"
-                >
-                  <ArchiveRestore className="h-4 w-4 text-muted-foreground" />
-                </Button>
-              </TooltipExt>
-            ) : onArchive ? (
-              <TooltipExt content="Archive selected">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 w-8 p-0 hover:bg-muted rounded-full"
-                  onClick={onArchive}
-                  aria-label="Archive selected tasks"
-                >
-                  <Archive className="h-4 w-4 text-muted-foreground" />
-                </Button>
-              </TooltipExt>
-            ) : null}
-
-            {/* Delete button */}
-            <TooltipExt content="Delete selected">
+          ) : onArchive ? (
+            <TooltipExt content="Archive selected">
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-8 w-8 p-0 hover:bg-destructive/10 rounded-full"
-                onClick={onDelete}
-                aria-label="Delete selected tasks"
+                className="h-8 w-8 p-0 hover:bg-muted rounded-full"
+                onClick={onArchive}
+                aria-label="Archive selected tasks"
               >
-                <Trash2 className="h-4 w-4 text-destructive" />
+                <Archive className="h-4 w-4 text-muted-foreground" />
               </Button>
             </TooltipExt>
-          </>
-        )}
+          ) : null}
 
-        {/* Close button */}
-        <TooltipExt content="Clear selection">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 w-8 p-0 hover:bg-muted rounded-full"
-            onClick={onClearSelection}
-            aria-label="Clear selection"
-          >
-            <X className="h-4 w-4 text-muted-foreground" />
-          </Button>
-        </TooltipExt>
-      </div>
-    </TooltipProvider>
+          {/* Delete button */}
+          <TooltipExt content="Delete selected">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 w-8 p-0 hover:bg-destructive/10 rounded-full"
+              onClick={onDelete}
+              aria-label="Delete selected tasks"
+            >
+              <Trash2 className="h-4 w-4 text-destructive" />
+            </Button>
+          </TooltipExt>
+        </>
+      )}
+    </SelectionToolbar>
   );
 }

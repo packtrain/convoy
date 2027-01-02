@@ -73,6 +73,37 @@ function contentFields(input: Record<string, unknown>) {
   };
 }
 
+/** "Move artifact" or "Move 3 artifacts", with where it went when that isn't a task. Null for an unknown target. */
+function moveAction(input: Record<string, unknown>, what: string, done: boolean): Pick<ParsedAction, "action" | "taskRef"> | null {
+  const action = `${done ? "Moved" : "Move"} ${what}`;
+  // A folder needs no taskId; null is the workspace's root.
+  if (input.taskId === null || (input.taskId === undefined && input.folderId !== undefined)) {
+    return { action: `${action} to ${typeof input.folderId === "string" ? "a folder" : "the workspace"}` };
+  }
+  return typeof input.taskId === "string" ? { action, taskRef: input.taskId } : null;
+}
+
+/** Several artifacts in one call; done, the row counts what the server answered went through (docs/specs/project-artifacts.md#several-at-once). */
+function parseSeveralArtifacts(
+  kind: "move_task_artifact" | "delete_task_artifact",
+  input: Record<string, unknown>,
+  ids: unknown[],
+  output: unknown,
+  done: boolean
+): ParsedAction | null {
+  let count = new Set(ids).size;
+  let failed = 0;
+  if (done) {
+    const result = extractMcpToolResult(output);
+    const went = isRecord(result) ? (kind === "move_task_artifact" ? result.moved : result.removed) : undefined;
+    if (!isRecord(result) || !Array.isArray(went) || !Array.isArray(result.failed)) return null;
+    failed = result.failed.length;
+    count = went.length + failed;
+  }
+  const what = `${failed > 0 ? `${count - failed} of ${count}` : count} artifact${count === 1 ? "" : "s"}`;
+  return kind === "move_task_artifact" ? moveAction(input, what, done) : { action: `${done ? "Deleted" : "Delete"} ${what}` };
+}
+
 function parseArtifactAction(
   kind: ConvoyArtifactToolKind,
   input: Record<string, unknown>,
@@ -118,6 +149,10 @@ function parseArtifactAction(
     return { ...base, artifacts };
   }
 
+  if (Array.isArray(input.artifactIds) && (kind === "move_task_artifact" || kind === "delete_task_artifact")) {
+    return parseSeveralArtifacts(kind, input, input.artifactIds, output, done);
+  }
+
   // Remaining kinds all target a single artifactId.
   if (typeof input.artifactId !== "string") return null;
   const artifactId = input.artifactId;
@@ -149,15 +184,8 @@ function parseArtifactAction(
   }
 
   if (kind === "move_task_artifact") {
-    if (input.taskId === null) {
-      return { action: done ? "Moved artifact to the workspace" : "Move artifact to the workspace", artifactId };
-    }
-    if (typeof input.taskId !== "string") return null;
-    return {
-      action: done ? "Moved artifact" : "Move artifact",
-      artifactId,
-      taskRef: input.taskId,
-    };
+    const moved = moveAction(input, "artifact", done);
+    return moved && { ...moved, artifactId };
   }
 
   if (kind === "delete_task_artifact") {

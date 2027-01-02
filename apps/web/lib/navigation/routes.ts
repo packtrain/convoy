@@ -327,8 +327,9 @@ export const appRoute = {
     projectAlias: string,
     threadId: string
   ) => routeTarget(`/o/${organizationSlug}/${projectAlias}/threads/${threadId}`),
-  projectArtifacts: (organizationSlug: string, projectAlias: string) =>
-    routeTarget(`/o/${organizationSlug}/${projectAlias}/artifacts`),
+  /** The Artifacts page, at its root or in a folder (docs/specs/project-artifacts.md#artifacts-page). */
+  projectArtifacts: (organizationSlug: string, projectAlias: string, folderId?: string | null) =>
+    withQuery(`/o/${organizationSlug}/${projectAlias}/artifacts`, { folder: folderId }),
   /** `commentId` opens the comments rail on that comment's thread. */
   projectArtifact: (
     organizationSlug: string,

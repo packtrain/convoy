@@ -3063,8 +3063,14 @@ describe("permanentlyDelete", () => {
       expect(await runCtx.storage.get(storageId2)).not.toBeNull();
     });
 
-    // Permanently delete the task
-    await t.mutation(internal.tasks.core.permanentlyDelete, { taskId: task._id });
+    // Permanently delete the task; its artifacts' content follows in a scheduled run
+    vi.useFakeTimers();
+    try {
+      await t.mutation(internal.tasks.core.permanentlyDelete, { taskId: task._id });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+    } finally {
+      vi.useRealTimers();
+    }
 
     // Verify task is deleted
     await t.run(async (runCtx) => {

@@ -46,10 +46,11 @@ import {
 } from "@/lib/navigation";
 import {
   setResourceDragPayload,
-  type ResourceDragKind,
+  type ResourceDragPayload,
 } from "@/lib/tasks/resource-drag";
 import { formatFileSize, getFileIcon, downloadFile, resolveContentType } from "@/lib/tasks/files";
 import type { Id } from "@/convex/_generated/dataModel";
+import { useArtifactOnlyInto } from "@/lib/artifacts/hooks/use-artifact-only-into";
 import { IMAGE_EXTENSIONS_BY_CONTENT_TYPE } from "@/convex/lib/constants";
 import type { TaskAttachment, UploadProgress } from "@/lib/tasks/types";
 import { cn } from "@/lib/utils";
@@ -62,6 +63,7 @@ interface TaskArtifactSummary {
   name: string;
   contentType?: "markdown" | "html";
   createdAt: number;
+  createdBy: Id<"users">;
 }
 
 interface TaskArtifactsSectionProps {
@@ -127,19 +129,16 @@ export function TaskArtifactsSection({
       : null,
   });
 
+  const onlyInto = useArtifactOnlyInto();
   const getResourceDragProps = (
-    kind: ResourceDragKind,
-    resourceId: string,
-    name: string
+    resource: Pick<ResourceDragPayload, "kind" | "resourceId" | "name" | "onlyInto">
   ) => ({
     draggable: dragSource !== null,
     onDragStart: (event: DragEvent<HTMLElement>) => {
       if (!dragSource) return;
       setResourceDragPayload(event.dataTransfer, {
         ...dragSource,
-        kind,
-        resourceId,
-        name,
+        ...resource,
       });
       event.dataTransfer.effectAllowed = "move";
     },
@@ -268,11 +267,11 @@ export function TaskArtifactsSection({
                           disabled={downloadingId === attachment._id}
                           onClick={() => handleAttachmentClick(attachment)}
                           className="cursor-pointer disabled:cursor-wait disabled:opacity-70"
-                          {...getResourceDragProps(
-                            "attachment",
-                            attachment._id,
-                            attachment.fileName
-                          )}
+                          {...getResourceDragProps({
+                            kind: "attachment",
+                            resourceId: attachment._id,
+                            name: attachment.fileName,
+                          })}
                         >
                           <PillIcon>
                             {downloadingId === attachment._id ? (
@@ -351,11 +350,12 @@ export function TaskArtifactsSection({
           {visibleArtifacts.map((artifact) => {
             const isSelected = selectedArtifactId === artifact._id;
             const pageHref = artifactPageHref(artifact._id);
-            const dragProps = getResourceDragProps(
-              "artifact",
-              artifact._id,
-              artifact.name
-            );
+            const dragProps = getResourceDragProps({
+              kind: "artifact",
+              resourceId: artifact._id,
+              name: artifact.name,
+              ...onlyInto(artifact),
+            });
             const body = (
               <>
                 <PillIcon>

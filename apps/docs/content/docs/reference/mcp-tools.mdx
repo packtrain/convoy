@@ -1018,10 +1018,12 @@ you can see (the team's and your private ones), most recently updated first
 (at most 100). A summary carries `preview` when it
 has one, a plain-text summary of up to 500 characters, so you can scan
 artifacts without fetching their content. HTML uploaded in the app has none.
+A project artifact in a folder carries its `folderId`.
 
-| Argument | Type | Required |
-|---|---|---|
-| `taskId` | `string` | No |
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `taskId` | `string` | No | Task ID or ref. |
+| `folderId` | `string` | No | Only the project artifacts directly in this folder. Without it the list covers every folder. Don't pass `taskId` with it. |
 
 ### `get_artifact`
 
@@ -1064,6 +1066,7 @@ project artifact only you and your agents see. Outside a thread, pass one.
 | `taskId` | `string` | No | Task ID or ref. |
 | `project` | `boolean` | No | `true` creates a project artifact, Team by default. Don't pass `taskId` with it. |
 | `visibility` | `string` | No | `private` (only you and your agents) or `team`. Implies `project`. |
+| `folderId` | `string` | No | Project folder to create it in, from `list_artifact_folders`. Implies `project`. Omit for the root. In a private folder the artifact is private, and `visibility: team` fails. |
 | `preview` | `string` | No | Plain-text card summary, up to 500 characters. Pass it for `html`; Markdown derives its own and rejects one. |
 | `name` | `string` | Yes | Artifact title. |
 | `content` | `string` | No | Artifact body. Default empty string. Markdown shows an image as `![alt](/files/<id>)`, from `convoy tasks artifacts upload-image`. A `data:` image URL in Markdown is rejected, here and in every artifact write. |
@@ -1109,25 +1112,101 @@ inside a successful JSON-RPC response.
 
 ### `move_artifact`
 
-Move an artifact to another task in the same project, or to the project. The
-artifact leaves the source task, taking its comments with it. A task artifact
-moved to the project is Team, and a private project artifact moved into a task
-becomes Team. Sending an artifact where it already is changes nothing: a private
-project artifact sent to the project stays private.
+Move an artifact to another task in the same project, to the project, or into
+one of the project's folders. Its comments go with it. Who can see it afterwards
+depends on where it goes:
+
+- **Into a task:** everyone in the project, even if it was private.
+- **Into a private folder:** only you and your agents. It takes only artifacts
+  you own, and removes their sidebar pin.
+- **To the project's root or a team folder:** an artifact from a task becomes
+  Team. A project artifact keeps its visibility, so a private one stays private.
+
+A move within the project doesn't change the artifact's "last updated" time.
+
+With `artifactIds`, an artifact that can't move stays and the rest go through.
+The call returns `{ moved, failed }`, and each item in `failed` has its `error`.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
-| `artifactId` | `string` | Yes | |
-| `taskId` | `string \| null` | Yes | Target task ID or ref (e.g. `ABC-5`) in the same project, or `null` to move it to the project. |
+| `artifactId` | `string` | This or `artifactIds` | |
+| `artifactIds` | `string[]` | This or `artifactId` | Up to 100 artifacts. |
+| `taskId` | `string \| null` | Unless `folderId` is given | Target task ID or ref (e.g. `ABC-5`) in the same project, or `null` to move it to the project. |
+| `folderId` | `string \| null` | No | Target project folder, or `null` for the root. Leave out `taskId` with it. Without it, a task artifact lands at the root and a project artifact stays in its folder. |
 | `projectId` | `string` | No | Required to resolve a ref on a connection with no `?project=` default. |
 
 ### `delete_artifact`
 
-Delete an artifact.
+Delete an artifact, or several with `artifactIds`. Then one that can't be
+deleted stays, the rest go through, and the call returns `{ removed, failed }`.
 
-| Argument | Type | Required |
-|---|---|---|
-| `artifactId` | `string` | Yes |
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `artifactId` | `string` | This or `artifactIds` | |
+| `artifactIds` | `string[]` | This or `artifactId` | Up to 100 artifacts. |
+
+### `list_artifact_folders`
+
+List the folders of the project's artifacts directly in `parentId`, or at the
+root without it, by name: the team's and your private ones, each with its
+`visibility` and `color`, if it has one. Folder names can repeat, so the other tools take IDs.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `projectId` | `string` | No | Defaults to the connection's project. |
+| `parentId` | `string` | No | Folder to look in. Omit for the root. |
+| `search` | `string` | No | Find folders in the whole project by the words of their name; the last word can be just its start. Each result also has `path`, the names of the folders above it. Up to 25 team and 25 private folders. Not with `parentId`. |
+
+### `create_artifact_folder`
+
+Create a folder for project artifacts. Every project member sees it, unless it
+is private: then only you and your agents see it and what is in it. A folder in
+another folder has that folder's visibility. Returns `{ folderId }`.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `projectId` | `string` | No | Defaults to the connection's project. |
+| `name` | `string` | Yes | Up to 120 characters. |
+| `parentId` | `string` | No | Folder to create it in. Omit for the root. |
+| `visibility` | `"private" \| "team"` | No | For a folder at the root; `team` by default. With `parentId`, the call fails unless it matches the parent's. |
+| `color` | enum | No | Icon color from the extended palette. Default: none. |
+
+### `update_artifact_folder`
+
+Rename a folder or change its icon color, for everyone who sees it. Pass at
+least one of `name` and `color`.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `folderId` | `string` | Yes | |
+| `name` | `string` | No | Up to 120 characters. |
+| `color` | enum \| `null` | No | Icon color from the extended palette, or `null` to clear it. |
+
+### `move_artifact_folder`
+
+Move a folder, with everything in it, into another folder or to the root. The
+call fails when the target is the folder itself or a folder inside it, and
+between a team folder and a private one. With `folderIds`, a folder that can't
+move stays, the rest go through, and the call returns `{ moved, failed }`.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `folderId` | `string` | This or `folderIds` | |
+| `folderIds` | `string[]` | This or `folderId` | Up to 100 folders. |
+| `parentId` | `string \| null` | Yes | Folder to move it into, or `null` for the root. |
+
+### `delete_artifact_folder`
+
+Delete an empty folder. The call fails while the folder holds a folder or an
+artifact, including a teammate's private one that you can't see. Private files
+of former members don't count: they move to the root and stay private. With
+`folderIds`, a folder that can't be deleted stays, the rest go through, and the
+call returns `{ removed, failed }`.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `folderId` | `string` | This or `folderIds` | |
+| `folderIds` | `string[]` | This or `folderId` | Up to 100 folders, deleted in the order given: put a folder before the one it is in. |
 
 ---
 

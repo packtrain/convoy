@@ -122,6 +122,27 @@ describe("tasks artifacts list command", () => {
     await expect(run("private", "task_1")).rejects.toThrow("--private and --team filter project artifacts");
   });
 
+  it("--folder lists one folder, and needs no task", async () => {
+    let path: unknown = [{ _id: "folder_1", name: "Reports" }];
+    const run = (taskId?: string) => {
+      query.mockReset();
+      query.mockResolvedValueOnce(accessibleProjects).mockResolvedValueOnce(path).mockResolvedValueOnce({ page: [], isDone: true, continueCursor: "" });
+      return Reflect.get(listTaskArtifactsCommand, "_actionHandler").call(listTaskArtifactsCommand, [taskId]);
+    };
+    listTaskArtifactsCommand.setOptionValue("json", true);
+    listTaskArtifactsCommand.setOptionValue("folder", "folder_1");
+    try {
+      await run();
+      expect(query.mock.calls[2]?.[1]).toEqual({ projectId: "proj_default", folderId: "folder_1", paginationOpts: { numItems: 100, cursor: null } });
+      await expect(run("task_1")).rejects.toThrow("--folder filters project artifacts");
+      // A deleted folder is a mistake to report, not "(none)".
+      path = null;
+      await expect(run()).rejects.toThrow("Folder not found");
+    } finally {
+      listTaskArtifactsCommand.setOptionValue("folder", undefined);
+    }
+  });
+
   it("resolves a bare task ref before listing", async () => {
     Reflect.set(listTaskArtifactsCommand, "optsWithGlobals", () => ({ project: "WEB" }));
     query.mockReset();

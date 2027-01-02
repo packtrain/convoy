@@ -94,6 +94,13 @@ import {
   handleDeleteTaskArtifact,
 } from "./artifacts/artifacts";
 import {
+  handleCreateArtifactFolder,
+  handleDeleteArtifactFolder,
+  handleListArtifactFolders,
+  handleUpdateArtifactFolder,
+  handleMoveArtifactFolder,
+} from "./artifacts/artifactFolders";
+import {
   handleListArtifactComments,
   handleCreateArtifactComment,
   handleReplyToArtifactComment,
@@ -166,6 +173,11 @@ const PRIMARY_HANDLERS: Record<Exclude<ToolName, LegacyArtifactToolName>, ToolHa
   replace_in_artifact: handleReplaceInTaskArtifact,
   move_artifact: handleMoveTaskArtifact,
   delete_artifact: handleDeleteTaskArtifact,
+  list_artifact_folders: handleListArtifactFolders,
+  create_artifact_folder: handleCreateArtifactFolder,
+  update_artifact_folder: handleUpdateArtifactFolder,
+  move_artifact_folder: handleMoveArtifactFolder,
+  delete_artifact_folder: handleDeleteArtifactFolder,
   list_artifact_comments: handleListArtifactComments,
   create_artifact_comment: handleCreateArtifactComment,
   reply_to_artifact_comment: handleReplyToArtifactComment,
@@ -209,9 +221,10 @@ export const TEAM_AGENT_TOOLS: ReadonlySet<ToolName> = new Set<ToolName>([
   "move_tasks_to_list", "list_checklists", "list_projects",
 ]);
 
-/** Refused before anything is written: a repeat is written after its task, and auto-merge needs the member's GitHub account. */
+/** Refused before anything is written: a repeat is written after its task, auto-merge needs the member's GitHub account, and its tools name no folders. */
 const TEAM_AGENT_REFUSED_ARGUMENTS: Record<string, string> = {
   recurrence: "A team space's agent can't set a repeat. Ask the person to set it in Convoy.",
+  folderId: "A team space's agent can't use artifact folders. Ask the person to move it in Convoy.",
   autoMerge: "A team space's agent can't turn on auto-merge. Ask the person to turn it on in GitHub.",
 };
 

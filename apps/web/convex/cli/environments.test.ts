@@ -1030,6 +1030,10 @@ describe("team environments slice 3: the agent uses Convoy as the agent for the 
       expect(watch.inputSchema.properties).not.toHaveProperty("autoMerge");
       expect(watch.description).not.toContain("autoMerge");
       await expect(ctx.mcpCall(run.credential, "watch_pull_request", { threadId: thread._id, autoMerge: "squash" })).rejects.toThrow("auto-merge");
+      // Folders are not offered either, so naming one is refused, by either tool name (docs/specs/project-artifacts.md#mcp).
+      for (const name of ["move_artifact", "move_task_artifact"]) {
+        await expect(ctx.mcpCall(run.credential, name, { artifactId: "artifact_1", folderId: null })).rejects.toThrow("artifact folders");
+      }
       // Neither offered nor described (CR round 2 #4).
       for (const name of ["create_task", "update_task"]) {
         const tool = tools.find((candidate) => candidate.name === name)!;
@@ -1132,6 +1136,10 @@ describe("team environments slice 3: the agent uses Convoy as the agent for the 
       const own = await laptop(ctx, t, asUser, user._id, project._id);
       await expect(t.mutation(api.tasks.comments.create, { taskId: task._id, content: "x", apiKey: own.key.key, attributionToken: run.threadContext })).rejects.toThrow(TEAM_CONTEXT_OF_OTHER_KEY);
       await expect(ctx.mcpCall(own.key.key, "create_task_comment", { taskId: task._id, content: "x" }, run.threadContext)).rejects.toThrow(TEAM_CONTEXT_OF_OTHER_KEY);
+      // A move to another folder records no attribution, and still refuses it.
+      const folderId = await asUser.mutation(api.artifacts.artifactFolders.create, { projectId: project._id, name: "Design" });
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Spec" });
+      await expect(t.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId, taskId: null, folderId, apiKey: own.key.key, attributionToken: run.threadContext })).rejects.toThrow(TEAM_CONTEXT_OF_OTHER_KEY);
 
       // A lapsed claim ends it before cleanup runs (CR round 1 #2).
       await t.run(async (db) => extendThreadClaimLease(db, thread._id, Date.now() - 1));

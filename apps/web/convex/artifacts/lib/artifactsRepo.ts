@@ -1,16 +1,17 @@
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { deleteDocPresence, deleteSyncedDoc, readSyncedDoc } from "../../lib/collaboration/sync";
+import { deleteSyncedDoc, readSyncedDoc } from "../../lib/collaboration/sync";
 import { artifactContentCodec } from "../../lib/contracts/taskDescription";
 import type { Attribution } from "../../lib/contracts/attribution";
-import { listAllArtifactCommentsByArtifact } from "./artifactComments/artifactCommentsRepo";
+import { listAllArtifactCommentsByArtifact, listArtifactCommentsByArtifact } from "./artifactComments/artifactCommentsRepo";
 import { deleteArtifactPin, renameArtifactPin } from "./artifactPinsRepo";
 import {
+  deleteArtifactVersionsBatch,
   getLatestArtifactVersion,
   insertArtifactVersion,
   readClosedVersionContent,
   recordArtifactVersion,
-  scheduleArtifactVersionsDelete,
 } from "./artifactVersionsRepo";
 import {
   canHaveLiveDoc,
@@ -40,9 +41,9 @@ export async function getArtifactById(ctx: Ctx, artifactId: Id<"artifacts">): Pr
   return ctx.db.get("artifacts", artifactId);
 }
 
-/** A private artifact exists only for its owner and the owner's agents (docs/specs/project-artifacts.md#permissions). */
-export function isArtifactVisibleTo(artifact: Doc<"artifacts">, userId: Id<"users">): boolean {
-  return artifact.visibility !== "private" || artifact.createdBy === userId;
+/** A private artifact or folder exists only for its owner and the owner's agents (docs/specs/project-artifacts.md#permissions). */
+export function isArtifactVisibleTo(item: Pick<Doc<"artifacts">, "visibility" | "createdBy">, userId: Id<"users">): boolean {
+  return item.visibility !== "private" || item.createdBy === userId;
 }
 
 /** `getArtifactById`, null for another member's private artifact, so other domains can't leak one. */
@@ -59,16 +60,20 @@ export async function listArtifactsByTaskNewestFirst(ctx: Ctx, taskId: Id<"tasks
     .collect();
 }
 
-const LIST_INDEX = {
-  updatedAt: "by_project_and_visibility_and_updatedAt",
-  createdAt: "by_project_and_visibility_and_createdAt",
-  name: "by_project_and_visibility_and_nameSortKey",
+// The whole project sorts by `updatedAt` only; the other sorts need a folder.
+const LIST_INDEX = "by_project_and_visibility_and_updatedAt";
+const OWNER_LIST_INDEX = "by_project_and_createdBy_and_visibility_and_updatedAt";
+
+const FOLDER_LIST_INDEX = {
+  updatedAt: "by_project_folder_visibility_updatedAt",
+  createdAt: "by_project_folder_visibility_createdAt",
+  name: "by_project_folder_visibility_nameSortKey",
 } as const satisfies Record<ArtifactListSort, string>;
 
-const OWNER_LIST_INDEX = {
-  updatedAt: "by_project_and_createdBy_and_visibility_and_updatedAt",
-  createdAt: "by_project_and_createdBy_and_visibility_and_createdAt",
-  name: "by_project_and_createdBy_and_visibility_and_nameSortKey",
+const FOLDER_OWNER_LIST_INDEX = {
+  updatedAt: "by_project_folder_createdBy_visibility_updatedAt",
+  createdAt: "by_project_folder_createdBy_visibility_createdAt",
+  name: "by_project_folder_createdBy_visibility_nameSortKey",
 } as const satisfies Record<ArtifactListSort, string>;
 
 const SORT_FIELD = { updatedAt: "updatedAt", createdAt: "createdAt", name: "nameSortKey" } as const satisfies Record<ArtifactListSort, string>;
@@ -88,6 +93,8 @@ const OWNER_RANGES = {
 
 type ProjectListArgs = {
   projectId: Id<"projects">;
+  /** Only the folder's own artifacts; null is the root, undefined the whole project. A search ignores it. */
+  folderId?: Id<"artifactFolders"> | null;
   userId: Id<"users">;
   owner: ArtifactOwnerFilter;
   sort: ArtifactListSort;
@@ -103,14 +110,28 @@ export async function paginateProjectArtifacts(
 ): Promise<PaginationResult<Doc<"artifacts">>> {
   const ranges: readonly ListRange[] = OWNER_RANGES[args.owner];
   if (args.search) return { page: await searchProjectArtifacts(ctx, { ...args, search: args.search }, ranges), isDone: true, continueCursor: "" };
-  const { projectId, userId, sort, contentType } = args;
-  const streams = ranges.map((range) => {
+  const { projectId, userId, contentType } = args;
+  // Pages opened before folders shipped still ask for the other sorts without one.
+  const sort = args.folderId === undefined ? "updatedAt" : args.sort;
+  const order = sort === "name" ? "asc" : "desc";
+  const streams = ranges.map(({ owner, visibility }) => {
     const query = stream(ctx.db, schema).query("artifacts");
-    const ranged =
-      range.owner === "caller"
-        ? query.withIndex(OWNER_LIST_INDEX[sort], (q) => q.eq("projectId", projectId).eq("createdBy", userId).eq("visibility", range.visibility))
-        : query.withIndex(LIST_INDEX[sort], (q) => q.eq("projectId", projectId).eq("visibility", range.visibility));
-    return ranged.order(sort === "name" ? "asc" : "desc");
+    if (args.folderId === undefined) {
+      return owner === "caller"
+        ? query.withIndex(OWNER_LIST_INDEX, (q) => q.eq("projectId", projectId).eq("createdBy", userId).eq("visibility", visibility)).order(order)
+        : query.withIndex(LIST_INDEX, (q) => q.eq("projectId", projectId).eq("visibility", visibility)).order(order);
+    }
+    // The root's artifacts store no folder.
+    const folderId = args.folderId ?? undefined;
+    return owner === "caller"
+      ? query
+          .withIndex(FOLDER_OWNER_LIST_INDEX[sort], (q) =>
+            q.eq("projectId", projectId).eq("folderId", folderId).eq("createdBy", userId).eq("visibility", visibility)
+          )
+          .order(order)
+      : query
+          .withIndex(FOLDER_LIST_INDEX[sort], (q) => q.eq("projectId", projectId).eq("folderId", folderId).eq("visibility", visibility))
+          .order(order);
   });
   const ordered = streams.length === 1 ? streams[0] : mergedStream(streams, [SORT_FIELD[sort], "_creationTime", "_id"]);
   const othersOnly = ranges.some((range) => range.owner === "others");
@@ -204,7 +225,7 @@ export async function catchUpArtifactContent(ctx: MutationCtx, artifact: Doc<"ar
   await recordArtifactVersion(ctx, artifact, { userId, reason: "edit", previousContent: readCopy, readCopy, ...names });
 }
 
-const toArtifactNameSortKey = (name: string) => name.toLowerCase();
+export const toArtifactNameSortKey = (name: string) => name.toLowerCase();
 
 /** `<slug>.<ext>` from the name; not unique (docs/specs/task-artifacts.md#naming-rules). */
 export function toArtifactFileName(name: string, contentType: TaskArtifactContentType): string {
@@ -221,6 +242,7 @@ export async function insertArtifact(
   { content, preview, ...props }: {
     projectId: Id<"projects">;
     taskId?: Id<"tasks">;
+    folderId?: Id<"artifactFolders">;
     visibility?: ArtifactVisibility;
     name: string;
     fileName: string;
@@ -318,34 +340,56 @@ export async function readArtifactVersion(ctx: Ctx, artifact: Doc<"artifacts">, 
   return content === null ? null : { name: version.name, content };
 }
 
-/** Delete an artifact, cascading its content, versions, comments (roots and replies), pin and live doc. */
+/** Deletes an artifact and its pin. The rest follows in scheduled runs: together with other artifacts' it can't fit one transaction's reads. */
 export async function deleteArtifact(ctx: MutationCtx, artifact: Doc<"artifacts">): Promise<void> {
   await deleteArtifactPin(ctx, artifact._id);
-  await scheduleArtifactVersionsDelete(ctx, artifact._id);
-  for (const comment of await listAllArtifactCommentsByArtifact(ctx, artifact._id)) {
-    await ctx.db.delete("artifactComments", comment._id);
-  }
-  if (canHaveLiveDoc(artifact)) await deleteSyncedDoc(ctx, artifact._id);
-  else await deleteDocPresence(ctx, artifact._id);
-  const content = await getContentRow(ctx, artifact._id);
-  if (content) await ctx.db.delete("artifactContents", content._id);
   await ctx.db.delete("artifacts", artifact._id);
+  await scheduleArtifactRestDelete(ctx, artifact._id);
+}
+
+export async function scheduleArtifactRestDelete(ctx: MutationCtx, artifactId: Id<"artifacts">): Promise<void> {
+  await ctx.scheduler.runAfter(0, internal.artifacts.artifacts.deleteArtifactVersions, { artifactId });
+}
+
+// Comments and version bodies can each be near 1 MB, and a delete may count as a read too: 4 stay well under the 16 MiB limit.
+const REST_DELETE_BATCH_SIZE = 4;
+
+/** Deletes one kind of what a deleted artifact left per run: comments, then versions, then its live doc and content. True when nothing is left. */
+export async function deleteArtifactRestBatch(ctx: MutationCtx, artifactId: Id<"artifacts">): Promise<boolean> {
+  const comments = await listArtifactCommentsByArtifact(ctx, artifactId, REST_DELETE_BATCH_SIZE);
+  for (const comment of comments) await ctx.db.delete("artifactComments", comment._id);
+  if (comments.length > 0 || (await deleteArtifactVersionsBatch(ctx, artifactId, REST_DELETE_BATCH_SIZE)) > 0) return false;
+  // An artifact that never had a live doc can still have a presence room.
+  await deleteSyncedDoc(ctx, artifactId);
+  const content = await getContentRow(ctx, artifactId);
+  if (content) await ctx.db.delete("artifactContents", content._id);
+  return true;
 }
 
 /**
- * Moves an artifact to a task, or to its project with no task: project artifacts store `visibility` and a name
- * sort key. Comments' denormalized `taskId` follows (docs/specs/project-artifacts.md#artifactcomments-changed).
+ * Files a project artifact in a folder, or at the root. Not an edit, so its time and editor stay
+ * (docs/specs/project-artifacts.md#moving-within-the-project). A private folder makes it private; no other place changes that.
+ */
+export async function setArtifactFolder(ctx: MutationCtx, artifactId: Id<"artifacts">, folder: Doc<"artifactFolders"> | null): Promise<void> {
+  await ctx.db.patch("artifacts", artifactId, { folderId: folder?._id });
+  if (folder?.visibility === "private") await setArtifactVisibility(ctx, artifactId, "private");
+}
+
+/**
+ * Moves an artifact to a task, or to its project (in `folder`, or at the root) with no task: project artifacts store `visibility`, the
+ * folder's or Team, and a name sort key. Comments' denormalized `taskId` follows (docs/specs/project-artifacts.md#artifactcomments-changed).
  */
 export async function moveArtifact(
   ctx: MutationCtx,
   artifact: Doc<"artifacts">,
-  taskId: Id<"tasks"> | undefined,
+  { taskId, folder }: { taskId?: Id<"tasks">; folder: Doc<"artifactFolders"> | null },
   userId: Id<"users">,
   attribution?: Attribution
 ): Promise<void> {
   await ctx.db.patch("artifacts", artifact._id, {
     taskId,
-    visibility: taskId ? undefined : "team",
+    folderId: folder?._id,
+    visibility: taskId ? undefined : (folder?.visibility ?? "team"),
     // Task artifacts from before OS-2860 have none, and the project's Name sort reads it.
     nameSortKey: toArtifactNameSortKey(artifact.name),
     updatedBy: userId,

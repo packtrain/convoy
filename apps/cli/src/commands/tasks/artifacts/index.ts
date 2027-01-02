@@ -10,6 +10,7 @@ import { artifactVersionsCommand, restoreArtifactCommand } from "./versions.js";
 import { deleteTaskArtifactCommand } from "./delete.js";
 import { artifactThreadsCommand } from "./threads.js";
 import { artifactCommentsCommand } from "./comments/index.js";
+import { artifactFoldersCommand } from "./folders.js";
 import { uploadArtifactImageCommand } from "./upload-image.js";
 
 /** `convoy artifacts`: task and project artifacts (docs/specs/project-artifacts.md#cli). */
@@ -29,6 +30,7 @@ export const artifactsCommand = new Command("artifacts")
   .addCommand(deleteTaskArtifactCommand)
   .addCommand(artifactThreadsCommand)
   .addCommand(uploadArtifactImageCommand)
+  .addCommand(artifactFoldersCommand)
   .addCommand(artifactCommentsCommand);
 
 /**

@@ -13,7 +13,7 @@ import {
 } from "./lib/tasks/lists/defaultView";
 import type { Status as TaskStatus } from "../../lib/tasks/status";
 import { ALL_TASK_STATUSES, CLOSED_TASK_STATUSES } from "../../lib/tasks/status-policy";
-import { DEFAULT_CLOSED_TASKS_LIMIT, MAX_CLOSED_TASKS_LIMIT } from "../lib/constants";
+import { ARTIFACT_BATCH_MAX, DEFAULT_CLOSED_TASKS_LIMIT, MAX_CLOSED_TASKS_LIMIT } from "../lib/constants";
 import { getBuiltInTaskTypeKeys } from "../../lib/tasks/task-types";
 import { LEGACY_ARTIFACT_TOOL_NAMES, type LegacyArtifactToolName } from "./lib/artifacts/constants";
 
@@ -83,6 +83,11 @@ export type ToolName =
   | "replace_in_artifact"
   | "move_artifact"
   | "delete_artifact"
+  | "list_artifact_folders"
+  | "create_artifact_folder"
+  | "update_artifact_folder"
+  | "move_artifact_folder"
+  | "delete_artifact_folder"
   | "list_artifact_comments"
   | "create_artifact_comment"
   | "reply_to_artifact_comment"
@@ -201,6 +206,13 @@ export function getToolDefinitions(
     description:
       "Project ID. Optional if configured via ?project= URL parameter.",
   };
+  // Artifact and folder moves and deletes take one ID or several (docs/specs/project-artifacts.md#several-at-once).
+  const severalIds = (one: string, many: string) => ({
+    [one]: { type: "string", description: `One ID. Pass this or ${many}.` },
+    [many]: { type: "array", items: { type: "string" }, description: `Up to ${ARTIFACT_BATCH_MAX} IDs at once. Pass this or ${one}.` },
+  });
+  const severalResult = (many: string, done: string) =>
+    `With ${many}, what can't go stays and the rest goes through: returns {${done}, failed}, each failed one with its error.`;
   const promptScopeProperties = {
     scope: {
       type: "string",
@@ -407,7 +419,7 @@ export function getToolDefinitions(
   const recurrencePatchProperties = Object.fromEntries(
     Object.entries(recurrenceProperties).map(([field, schema]) => [field, { ...schema, description: undefined }])
   );
-  // A team Space's agent sets no repeat and no auto-merge: both need the person.
+  // A team Space's agent sets no repeat and no auto-merge: both need the person. Nor can its key list project folders.
   const forPerson = !options.teamAgent;
   const recurringTaskNote =
     "A Recurring task is a schedule: at every slot it creates an Occurrence, a new task, as a subtask or in its Create in List. " +
@@ -1822,6 +1834,13 @@ export function getToolDefinitions(
             description:
               "Task ID or ref (e.g. 'ABC-5'). Omit to list project artifacts.",
           },
+          ...(forPerson && {
+            folderId: {
+              type: "string",
+              description:
+                "Only the project artifacts directly in this folder, from list_artifact_folders. Without it the list covers every folder; each summary's folderId says where it is (absent at the root). Don't pass taskId with it.",
+            },
+          }),
           projectId: {
             type: "string",
             description:
@@ -1877,8 +1896,8 @@ export function getToolDefinitions(
       name: "create_artifact",
       description:
         "Create a document artifact (markdown or html) on a task, or with project: true an artifact owned by the project. " +
-        "Pass the task when the user mentions one; pass project: true for a document that belongs to the whole project, even in a thread that has a task. " +
-        "With neither, in a Convoy thread it goes on the thread's attached task, or, when the thread has none, becomes a private project artifact only you see.",
+        `Pass the task when the user mentions one; pass project: true${forPerson ? ", or the folderId of a project folder," : ""} for a document that belongs to the whole project, even in a thread that has a task. ` +
+        "With none of them, in a Convoy thread it goes on the thread's attached task, or, when the thread has none, becomes a private project artifact only you see.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1894,8 +1913,15 @@ export function getToolDefinitions(
           visibility: {
             type: "string",
             enum: ["private", "team"],
-            description: "Project artifacts only, and implies project: private (only you and your agents) or team (every project member).",
+            description: `Project artifacts only, and implies project: private (only you and your agents) or team (every project member).${forPerson ? " In a private folder it is private, and team fails." : ""}`,
           },
+          ...(forPerson && {
+            folderId: {
+              type: "string",
+              description:
+                "Create the artifact in this project folder, from list_artifact_folders; implies project. Omit for the root. Don't pass taskId with it.",
+            },
+          }),
           preview: {
             type: "string",
             description:
@@ -1904,7 +1930,7 @@ export function getToolDefinitions(
           projectId: {
             type: "string",
             description:
-              "Project ID. Optional if configured via ?project= URL parameter. Without taskId, pass it only with project or visibility.",
+              `Project ID. Optional if configured via ?project= URL parameter. Without taskId, pass it only with project${forPerson ? ", visibility or folderId" : " or visibility"}.`,
           },
           name: {
             type: "string",
@@ -2002,35 +2028,109 @@ export function getToolDefinitions(
     {
       name: "move_artifact",
       description:
-        "Move an artifact to another task in the same project, or to the project with taskId null. It keeps its ID and comments. A task artifact moved to the project is Team, and one moved into a task becomes Team too. A project artifact sent to the project stays as it is, private included.",
+        `Move an artifact to another task in the same project, or to the project with taskId null${forPerson ? ", or into a project folder with folderId" : ""}. It keeps its ID and comments. Who sees it then depends on where it goes. Into a task: everyone in the project, a private one included.${forPerson ? " Into a private folder: only the user and their agents; it takes only the user's own artifacts and unpins them." : ""} To the project${forPerson ? "'s root or a team folder" : ""}: a task's artifact becomes Team, and a project artifact keeps its visibility. ${severalResult("artifactIds", "moved")}`,
       inputSchema: {
         type: "object",
         properties: {
-          artifactId: {
-            type: "string",
-            description: "The artifact ID to move",
-          },
+          ...severalIds("artifactId", "artifactIds"),
           taskId: {
             type: ["string", "null"],
             description: 'Target task ID or ref (e.g. "ABC-5") in the same project, or null to move it to the project',
           },
+          ...(forPerson && {
+            folderId: {
+              type: ["string", "null"],
+              description:
+                "Target project folder, from list_artifact_folders, or null for the project's root. Leave out taskId with it. Without it, a task artifact lands at the root and a project artifact stays in its folder.",
+            },
+          }),
           projectId: projectIdProperty,
         },
-        required: ["artifactId", "taskId"],
+        required: forPerson ? [] : ["taskId"],
       },
     },
     {
       name: "delete_artifact",
-      description: "Delete an artifact",
+      description: `Delete an artifact. ${severalResult("artifactIds", "removed")}`,
       inputSchema: {
         type: "object",
         properties: {
-          artifactId: {
+          ...severalIds("artifactId", "artifactIds"),
+        },
+      },
+    },
+    {
+      name: "list_artifact_folders",
+      description:
+        "List the folders of the project's artifacts directly in parentId, or at the root without it, by name: the team's and the user's own private ones, each with its visibility and its color, if it has one. With search, the folders in the whole project whose name matches, each with the path of folder names above it, empty at the root. Folder names can repeat, so use IDs.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty,
+          parentId: { type: "string", description: "Folder ID to look in. Omit for the root." },
+          search: { type: "string", description: "Words of the folder's name; the last one can be just its start. Not with parentId. Returns up to 25 team and 25 private folders, best matches first." },
+        },
+      },
+    },
+    {
+      name: "create_artifact_folder",
+      description:
+        "Create a folder for project artifacts. At the root it is Team (every project member sees it) unless visibility says private; in another folder it has that folder's visibility. Names can repeat, so check list_artifact_folders first.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty,
+          name: { type: "string", description: "Folder name (max 120 chars)" },
+          parentId: { type: "string", description: "Folder ID to create it in. Omit for the root." },
+          visibility: {
             type: "string",
-            description: "The artifact ID to delete",
+            enum: ["private", "team"],
+            description: "For a folder at the root: private (only the user and their agents see it and everything in it) or team (default). With parentId, omit it: another one than the parent's fails.",
+          },
+          color: { type: "string", enum: [...EXTENDED_COLOR_PALETTE], description: "Folder icon color from the supported palette (default: none)" },
+        },
+        required: ["name"],
+      },
+    },
+    {
+      name: "update_artifact_folder",
+      description: "Rename an artifact folder or change its icon color, for everyone who sees it. Pass at least one of name and color.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          folderId: { type: "string", description: "The folder ID to update" },
+          name: { type: "string", description: "New folder name (max 120 chars)" },
+          color: {
+            type: ["string", "null"],
+            enum: [...EXTENDED_COLOR_PALETTE, null],
+            description: "New folder icon color from the supported palette, or null to clear it",
           },
         },
-        required: ["artifactId"],
+        required: ["folderId"],
+      },
+    },
+    {
+      name: "move_artifact_folder",
+      description: "Move an artifact folder, with everything in it, into another folder or to the project's root. Fails for the folder itself and the folders inside it, and for a team folder into a private one or the reverse: a folder keeps its visibility. " +
+        severalResult("folderIds", "moved"),
+      inputSchema: {
+        type: "object",
+        properties: {
+          ...severalIds("folderId", "folderIds"),
+          parentId: { type: ["string", "null"], description: "Folder ID to move it into, or null for the root" },
+        },
+        required: ["parentId"],
+      },
+    },
+    {
+      name: "delete_artifact_folder",
+      description: "Delete an empty artifact folder. Fails while it holds a folder or an artifact, including private ones you can't see. Private files of former members don't count: they move to the root, still private. " +
+        `${severalResult("folderIds", "removed")} They go in the order given, so list inner folders first.`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          ...severalIds("folderId", "folderIds"),
+        },
       },
     },
     {

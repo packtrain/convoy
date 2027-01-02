@@ -124,15 +124,17 @@ export function formatExternalLinkLine(link: TaskExternalLinkSummary): string {
 }
 
 /** Where an artifact lives, for text output: its task, or the project and who sees it. */
-export function formatArtifactPlacement(artifact: Pick<TaskArtifactSummary, "taskId" | "visibility">): string {
+export function formatArtifactPlacement(artifact: Pick<TaskArtifactSummary, "taskId" | "visibility" | "folderId">): string {
   if (artifact.taskId) return `Task ID: ${artifact.taskId}`;
-  return artifact.visibility === "private" ? "Private project artifact: only you and your agents see it" : "Team project artifact";
+  const folder = artifact.folderId ? ` in folder ${artifact.folderId}` : "";
+  return artifact.visibility === "private" ? `Private project artifact${folder}: only you and your agents see it` : `Team project artifact${folder}`;
 }
 
 export function formatArtifactSummaryLine(artifact: TaskArtifactSummary): string {
   const runIdSuffix = artifact.runId ? ` runId=${artifact.runId}` : "";
   const privateSuffix = artifact.visibility === "private" ? " private" : "";
-  return `${artifact.name} (${artifact._id}) [${artifact.fileName}]${privateSuffix}${runIdSuffix}`;
+  const folderSuffix = artifact.folderId ? ` folder=${artifact.folderId}` : "";
+  return `${artifact.name} (${artifact._id}) [${artifact.fileName}]${privateSuffix}${runIdSuffix}${folderSuffix}`;
 }
 
 /**

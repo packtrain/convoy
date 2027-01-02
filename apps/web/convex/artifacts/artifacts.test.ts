@@ -185,15 +185,21 @@ describe("artifacts", () => {
         await create("api notes");
         vi.advanceTimersByTime(1000);
         await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId: betaId, content: "edited" });
-        const names = async (args: { sort?: "updatedAt" | "createdAt" | "name"; contentType?: "markdown" | "html"; search?: string }) =>
+        const names = async (args: { sort?: "updatedAt" | "createdAt" | "name"; contentType?: "markdown" | "html"; search?: string; folderId?: null }) =>
           (await asUser.query(api.artifacts.artifacts.listProjectArtifacts, { projectId: project._id, paginationOpts: page, ...args })).page.map(
             (artifact) => artifact.name
           );
 
         expect(await names({})).toEqual(["Beta plan", "api notes", "Gamma plan", "Alpha report"]);
-        expect(await names({ sort: "createdAt" })).toEqual(["api notes", "Gamma plan", "Alpha report", "Beta plan"]);
+        expect(await names({ folderId: null, sort: "createdAt" })).toEqual(["api notes", "Gamma plan", "Alpha report", "Beta plan"]);
         // Name sorts case-insensitively.
-        expect(await names({ sort: "name" })).toEqual(["Alpha report", "api notes", "Beta plan", "Gamma plan"]);
+        expect(await names({ folderId: null, sort: "name" })).toEqual(["Alpha report", "api notes", "Beta plan", "Gamma plan"]);
+        // A page opened before folders sends those two without a folder. They have no index, so it lists by last update. A search ignores the sort.
+        for (const sort of ["createdAt", "name"] as const) {
+          expect(await names({ sort })).toEqual(await names({}));
+          expect((await names({ sort, search: "plan" })).sort()).toEqual(["Beta plan", "Gamma plan"]);
+        }
+        expect(await names({ sort: "updatedAt" })).toEqual(await names({}));
         expect(await names({ contentType: "html" })).toEqual(["Alpha report"]);
         expect((await names({ search: "plan" })).sort()).toEqual(["Beta plan", "Gamma plan"]);
         expect(await names({ search: "plan", contentType: "html" })).toEqual([]);
@@ -723,7 +729,13 @@ describe("artifacts", () => {
       expect(await t.run((run) => run.db.get("artifacts", artifactId))).not.toHaveProperty("content");
       expect((await storedContent(t, artifactId))?.content).toBe("New content");
 
-      await asUser.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId });
+      vi.useFakeTimers();
+      try {
+        await asUser.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId });
+        await t.finishAllScheduledFunctions(vi.runAllTimers);
+      } finally {
+        vi.useRealTimers();
+      }
       expect(await storedContent(t, artifactId)).toBeNull();
 
       const deleted = await asUser.query(api.artifacts.artifacts.getTaskArtifact, {

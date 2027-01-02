@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import {
+  colorName,
   DEFAULT_COLOR_PALETTE,
   EXTENDED_COLOR_PALETTE,
 } from "@/lib/colors/palette";
@@ -143,7 +144,8 @@ function ColorSwatchButton({
           "border-2 border-dashed border-muted-foreground/50"
       )}
       style={{ backgroundColor: color ?? undefined }}
-      aria-label={color ?? "No color"}
+      aria-label={color === null ? "No color" : colorName(color)}
+      aria-pressed={isSelected}
     />
   );
 }

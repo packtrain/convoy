@@ -234,6 +234,14 @@ _Avoid_: Shared artifact, global artifact
 A project artifact only its owner and the owner's agents can see. The other visibility is **Team**: every project member.
 _Avoid_: Draft, personal doc
 
+**Artifact folder**:
+A named place in a project that holds project artifacts and other folders. Task artifacts are never in one. A project artifact outside every folder is at the **root**.
+_Avoid_: Directory, collection
+
+**Private folder**:
+An artifact folder only its owner and the owner's agents can see, with everything in it. It starts at the root, and its subfolders and files are private too. The other visibility is **Team**.
+_Avoid_: Personal folder, hidden folder
+
 **Artifact pin**:
 A team-wide shortcut to a project's Team artifact in the project's sidebar. Everyone in the project sees the same pins.
 _Avoid_: Favorite, bookmark

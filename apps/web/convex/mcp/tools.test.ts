@@ -613,6 +613,20 @@ describe("MCP tools", () => {
     }
   });
 
+  // docs/specs/project-artifacts.md#mcp. The test above reads a person's tools; a team Space's agent gets no folder tools.
+  it("offers folders to a person's agent only", () => {
+    const naming = (teamAgent: boolean) =>
+      getToolDefinitions({ teamAgent })
+        .filter((tool) => ["list_artifacts", "create_artifact", "move_artifact", "list_task_artifacts", "create_task_artifact", "move_task_artifact"].includes(tool.name) && /folder/i.test(JSON.stringify(tool)))
+        .map((tool) => tool.name);
+    expect(naming(false)).toHaveLength(6);
+    expect(naming(true)).toEqual([]);
+    // One ID or several, so neither is required. With no folder to name, a team agent's move needs its task.
+    const moveRequires = (teamAgent: boolean) => getToolDefinitions({ teamAgent }).find((tool) => tool.name === "move_artifact")?.inputSchema.required;
+    expect(moveRequires(false)).toEqual([]);
+    expect(moveRequires(true)).toEqual(["taskId"]);
+  });
+
   it("should have correct required fields for get_task_artifact", () => {
     const tools = getToolDefinitions();
     const tool = tools.find((t) => t.name === "get_task_artifact");
@@ -683,7 +697,9 @@ describe("MCP tools", () => {
     const tool = tools.find((t) => t.name === "move_task_artifact");
 
     expect(tool).toBeDefined();
-    expect(tool?.inputSchema.required).toEqual(["artifactId", "taskId"]);
+    // One artifact or several, and a person's agent can name a folder instead of a task.
+    expect(tool?.inputSchema.required).toEqual([]);
+    expect(Object.keys(tool!.inputSchema.properties)).toEqual(expect.arrayContaining(["artifactId", "artifactIds", "taskId"]));
     // Advertises the ref form, so unscoped clients need projectId exposed.
     expect(tool?.inputSchema.properties.projectId).toBeDefined();
   });
@@ -692,8 +708,9 @@ describe("MCP tools", () => {
     const tools = getToolDefinitions();
     const tool = tools.find((t) => t.name === "delete_task_artifact");
 
-    expect(tool).toBeDefined();
-    expect(tool?.inputSchema.required).toContain("artifactId");
+    // One of the two; the handler checks it.
+    expect(Object.keys(tool!.inputSchema.properties)).toEqual(["artifactId", "artifactIds"]);
+    expect(tool?.inputSchema.required).toBeUndefined();
   });
 
   it("should have valid priority enum values", () => {

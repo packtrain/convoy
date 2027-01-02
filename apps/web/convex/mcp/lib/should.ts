@@ -90,6 +90,13 @@ export const should = {
     return assertIdShaped(should.beString(args, key), key);
   },
 
+  /** One ID under `key`, or several under `manyKey`: exactly one of the two. */
+  beIdOrIds<T extends AnyTableName>(args: Args, key: string, manyKey: string, maxLength: number): { id: Id<T> } | { ids: Id<T>[] } {
+    if ((args[key] === undefined) === (args[manyKey] === undefined)) throwInvalidParams(`Pass exactly one of ${key} or ${manyKey}`);
+    if (args[manyKey] === undefined) return { id: should.beId<T>(args, key) };
+    return { ids: should.beStringArray(args, manyKey, maxLength).map((id) => assertIdShaped<T>(id, manyKey)) };
+  },
+
   // ---------------------------------------------------------------------------
   // Optional (undefined if missing)
   // ---------------------------------------------------------------------------

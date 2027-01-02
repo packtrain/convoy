@@ -19,6 +19,11 @@ Terms to add to `CONTEXT.md`:
   sidebar.
 - **Artifact preview**: an artifact's plain-text card summary (see `preview`
   below).
+- **Artifact folder**: a named place for project artifacts and other folders
+  ([Folders](#folders)). Task artifacts are never in one.
+- **Private folder**: an artifact folder only its owner and the owner's agents
+  can see, with everything in it ([Private folders](#private-folders)). The
+  other visibility is **Team**.
 
 OS-2860 added Project artifact, Private artifact, and Artifact preview,
 OS-2863 Artifact pin, and OS-2864 Artifact version.
@@ -63,7 +68,8 @@ Fields that change from `taskArtifacts`:
 - `taskId?: Id<"tasks">`. Now optional; absent means a project artifact.
 - `visibility?: "private" | "team"`. Only project artifacts carry it, and
   they always store it; task artifacts leave it absent, which means `team`.
-  Move to project sets `team`, move to task clears it. List indexes rely on
+  Move to project sets `team`, or `private` in a private folder; move to task
+  clears it. List indexes rely on
   this, so they need no `taskId`.
 - `content` moves to `artifactContents` (below), so list reads stay small.
 - `preview?: string`. Plain text, at most 500 characters, so cards and lists
@@ -94,12 +100,23 @@ Fields that change from `taskArtifacts`:
   so the Name sort ignores case. Every project artifact has it; task artifacts
   created before OS-2860 don't, and no list sorts them by name.
 
-Indexes. Each list index exists once per sort key `S`: `updatedAt`,
-`createdAt`, `nameSortKey`.
+- `folderId?: Id<"artifactFolders">`: the folder that holds a project
+  artifact. Absent means the root, so artifacts from before folders need no
+  migration. Task artifacts never have one.
 
-- `[projectId, visibility, S]`: the team list. "Team, by others" filters it to
-  other owners.
-- `[projectId, createdBy, visibility, S]`: Private and "Team, by you".
+Indexes. The Artifacts page lists one folder, or the root; agents, `@` mentions,
+and the CLI can list the whole project.
+
+- `[projectId, folderId, visibility, S]` and
+  `[projectId, folderId, createdBy, visibility, S]` (OS-3495): one folder's
+  lists, once per sort key `S`: `updatedAt`, `createdAt`, `nameSortKey`. The
+  first is the team list, which "Team, by others" filters to other owners. The
+  second is Private and "Team, by you".
+- `[projectId, visibility, updatedAt]` and
+  `[projectId, createdBy, visibility, updatedAt]`: the same two for the whole
+  project, by last update only. `listProjectArtifacts` uses that order
+  whatever `sort` says when there is no `folderId` (null is the root), so a
+  page opened before folders shipped keeps working.
 - "Owned by anyone" (team plus your private) and "Owned by you" (your team plus
   your private) merge two ranges with `mergedStream`, then paginate.
 - `search_name` on `name`, filter fields `projectId`, `visibility`,
@@ -112,6 +129,24 @@ Indexes. Each list index exists once per sort key `S`: `updatedAt`,
 - a task's artifacts: unchanged, `by_task_and_updatedAt`.
 
 The Type filter is a stream filter, not an index field.
+
+### `artifactFolders` (new, OS-3495)
+
+`{ projectId, parentId?, visibility, name, nameSortKey, color?, createdBy,
+updatedBy, createdAt, updatedAt }`. An absent `parentId` means the root, and an
+absent `color` (OS-3509) no color.
+
+- Indexes: `[projectId, parentId, visibility, nameSortKey]` lists the team's
+  folders. `[projectId, parentId, createdBy, visibility, nameSortKey]`
+  (OS-3497) lists one member's private ones. Without it each page load would
+  read every member's private root folders, and rerun when one of them changes.
+- `search_name` on `name`, filter fields `projectId`, `visibility`, `createdBy`
+  (OS-3501): [searching folders](#searching-folders).
+- `createdBy` is the owner. A subfolder copies its parent's visibility, and
+  only the owner can create in a private folder, so a private folder and all
+  its subfolders have one owner.
+- The path isn't stored. Breadcrumbs walk up the parents, one read a level.
+- No attribution: a folder keeps no history.
 
 ### `artifactContents` (new)
 
@@ -179,9 +214,12 @@ documents.
   catching up a missed snapshot records it as that member's save. Either way
   an agent's version keeps exactly what the agent wrote. The typists' own
   names would need the sync component's client IDs.
-- **Deleting** an artifact removes the row at once; its versions and bodies go
-  in scheduled batches of 8, so a long history never exceeds one transaction's
-  reads (a task's permanent delete included).
+- **Deleting** an artifact removes its row and pin at once. Its comments, live
+  doc, content, and versions go right after, in scheduled runs of up to 4
+  comments or 4 versions each. So neither a long history or discussion nor 100
+  large files in one delete exceeds a transaction's reads (a task's permanent
+  delete included).
+  Nothing can read them in between: every read starts from the artifact's row.
 - `name` is the artifact's name while that version was current. A rename
   alone writes no version.
 - A move writes none either: it changes neither name nor content.
@@ -212,6 +250,9 @@ artifact's visibility check. Comment rows keep everything else.
   owner have the owner's access. Every other caller gets "not found", never
   "forbidden", so its existence doesn't leak.
 - Only the owner changes visibility.
+- **A private folder** follows the same rule: its owner needs `TASK_VIEW` to
+  see it and `TASK_UPDATE` to change it, and everyone else, admins included,
+  gets "Folder not found" ([Private folders](#private-folders)).
 - **No file name hint:** file names aren't unique
   ([task-artifacts.md](task-artifacts.md#naming-rules)). A member who creates
   "Plan" while someone has a private "Plan" gets `plan.md` too, so nothing
@@ -226,11 +267,13 @@ artifact's visibility check. Comment rows keep everything else.
 ## Visibility
 
 - New documents from the UI are Team unless the creator picks **Private
-  document** from the New button's menu.
+  document** from the New button's menu or creates it in a
+  [private folder](#private-folders).
 - **Task artifacts are always Team**, since the task is shared:
-  - moving a task artifact to the project keeps it Team;
+  - moving a task artifact to the project keeps it Team, except into a private
+    folder;
   - moving a private artifact into a task makes it Team, and the Move option in
-    the dialog says so.
+    the dialog says so. That includes one from a private folder.
 - A switch isn't an edit: it changes who sees the artifact, not what it says,
   so `updatedAt` and `updatedBy` stay and the card keeps its place under "Last
   updated". Sending the current visibility changes nothing.
@@ -245,12 +288,129 @@ artifact's visibility check. Comment rows keep everything else.
 - **Other members' private artifacts never appear** in lists, search, the
   sidebar, `@` mentions, MCP, or the CLI.
 
+## Folders
+
+OS-3112. Folders organize project artifacts. OS-3495 shipped creating,
+renaming, deleting, and browsing team folders, OS-3496
+[moving](#moving-within-the-project), OS-3497
+[private folders](#private-folders), and OS-3509 [colors](#folder-colors).
+
+- **Any depth, any name.** Folders nest without a limit, and two folders in
+  one place can share a name: IDs identify them, in links and commands too. A
+  name is 1 to 120 characters after trimming.
+- **Who can:** `TASK_VIEW` lists folders. `TASK_UPDATE` creates, renames,
+  colors, and deletes them, as for Team artifacts. Without access, reads find nothing and
+  writes fail with the missing permission, as for artifacts.
+- **Only an empty folder can be deleted.** One that holds a folder or a file
+  is refused. A private artifact can sit in a team folder, where only its
+  owner sees it. The folder then looks empty to everyone else, so the refusal
+  always says that it can hold private artifacts only their owner sees. It
+  names nobody and no file. In the app the delete dialog stays open and turns
+  into that message, with Close in place of Delete; closed before the answer,
+  a toast says it. Moving those files out
+  instead would change
+  someone's private work without telling them.
+- **A departed member's private files don't block a delete.** Nobody else
+  could see or move them, so the folder would stay forever. When they are all
+  that's left in it (up to 200), the delete moves them to the root, still
+  private, where their owner finds them after coming back.
+- **At most 200 folders in one folder** (or at the root). The list shows them
+  all, without pages, and the 201st is refused. At the root, team folders and
+  each member's private ones count separately, so a full root never hints at
+  someone's private folders.
+- **One level at a time.** `listArtifactFolders` returns the direct
+  subfolders, and `listProjectArtifacts` with a `folderId` (null for the
+  root) the direct files. Without a `folderId` it still lists the whole
+  project, and a search always covers the whole project. So agent listings,
+  `@` mentions, and pins find an artifact wherever it is, under the same
+  privacy rules.
+- **Leaving the project clears the folder.** An artifact moved into a task
+  loses its `folderId`. A task artifact moved to the project lands in the
+  folder the move names, or at the root.
+
+### Searching folders
+
+OS-3501. `artifactFolders.search` finds a project's folders by name, at any
+depth. The Artifacts page, the move picker, the CLI, and MCP all use it.
+
+- **It matches as the file search does:** whole words, and the start of the last
+  one, through the `search_name` index (`name`, filtered by `projectId`,
+  `visibility`, `createdBy`). "view" doesn't find "Interviews". Reading every
+  folder on each search would find it, at a cost that grows with the project.
+- **Two searches, like the list's two ranges:** the caller's own private folders
+  and the team's, the best 25 of each, private ones first. So nobody gets a name
+  or a count of someone else's private folder.
+- **Each result has its `path`:** the folders above it from the root down, as
+  `getPath` returns them, without the folder itself. They are all visible to the
+  caller, since a folder has the visibility and owner of the one it is in. A
+  folder above several results is read once.
+- **Cost:** at most 50 folders and the ones above them per search, and none
+  without one. On the page the search replaces the folder list's subscription,
+  and in the picker the open level's, 200 ms after the last keystroke. The CLI
+  and MCP read once.
+
+### Folder colors
+
+OS-3509. A folder can have a color from the extended palette, as Lists do. The
+server rejects any other value.
+
+- **It belongs to the folder**, so everyone who sees the folder sees the same
+  color. Renaming or moving the folder keeps it. Subfolders don't take it.
+- **It changes nothing else:** not sorting, search, or privacy. The lock still
+  marks a private folder.
+- **Only the icon is colored**, never the card or row: a full-color outline and
+  a light fill. It shows wherever the folder's own icon does: on the Artifacts
+  page in the grid, the list, the [way up](#artifacts-page), and the folder name of a search result, in the
+  "Move to…" picker, and in the breadcrumb's "…" menu. The breadcrumb itself has
+  no icon. A folder without a color keeps
+  the muted outline.
+- **Every color is visible in both themes.** Pale yellow on a white card has a
+  contrast of 1.3:1, and dark purple on a dark one 2.5:1. So the outline keeps
+  its hue while its OKLCH lightness is at most 0.63 in the light theme and at
+  least 0.6 in the dark one. That gives every color at least 3:1, also on a
+  hovered row. The accent background of a hovered picker row, a focused row of the
+  "…" menu, or a list row under a drag is darker in the light theme, so the limit
+  there is 0.59. The fill uses the color as picked, which keeps two
+  shades of one hue apart.
+
+### Private folders
+
+OS-3497. A private folder is for work its owner hasn't shared yet.
+
+- **Where:** at the root. Everything in it is private: a folder created in one
+  is private with the same owner, and a file created in one is private. Asking
+  for Team there is refused, and so is a private folder in a team folder.
+- **Who sees it:** its owner and the owner's agents, as for
+  [private artifacts](#permissions). To anyone else the folder, its subfolders,
+  and its files don't exist: not in lists, the breadcrumb, search, `@`
+  mentions, direct links, the CLI, or MCP. A write that names one fails with
+  "Folder not found".
+- **No sharing inside:** the server refuses to make a file in it Team, and a
+  private file can't be pinned. The header's Private/Team menu shows Team
+  disabled, with "Artifacts in private folders can't be shared."
+- **Moving a file in** makes it private and clears its pin, so only its owner
+  can do it. Otherwise any member could take a team document from the team. This
+  holds for a task's artifact too. Within the project it isn't an edit, so
+  `updatedAt` and `updatedBy` stay, as for a visibility switch.
+- **Moving a file out**, to the root or a team folder, keeps it private until
+  the owner shares it.
+- **Moving a file into a task** makes it Team, as for any private artifact,
+  with the same confirm. The file leaves the folder, and only its owner can do
+  it. The CLI and MCP have no confirm, so their help says it.
+- **A folder never changes visibility.** A private folder moves to the root or
+  into another of its owner's private folders, a team folder to the root or
+  into a team folder. Anything else is refused. Converting one would share, or
+  hide, everything in it at once.
+- **Deleting** needs an empty folder, as for team folders.
+
 ## Moving
 
 Drag a task artifact pill onto the Artifacts page, or onto the sidebar's
 Artifacts item, to move it to the project: `taskId` is cleared and the task no
-longer lists it. Drag a project artifact onto a task's Resources to move it
-into the task. A confirm dialog names the direction.
+longer lists it. The page puts it in the open folder, a folder on the page in
+that folder, and the sidebar item at the root. Drag a project artifact onto a
+task's Resources to move it into the task. A confirm dialog names the
+direction.
 
 Rules:
 
@@ -259,15 +419,22 @@ Rules:
   is unchanged.
 - Activity log: `artifact_removed` / `artifact_added` on the task, as today.
 - The move is a no-op when the artifact is already there: on that task, or a
-  project artifact sent to the project, which keeps its visibility.
+  project artifact sent to the project without a folder named, which keeps its
+  folder and visibility.
 - The file name stays unchanged, even when the target has the same one. A
   move to the project writes `nameSortKey`, which task artifacts from before
   OS-2860 lack.
-- A move counts as an edit: `updatedAt` and `updatedBy` are stamped, so the
-  artifact rises in "Last updated" (unlike a visibility switch).
+- A move to or from a task counts as an edit: `updatedAt` and `updatedBy` are
+  stamped, so the artifact rises in "Last updated" (unlike a visibility
+  switch).
 - The dialog's confirm sends the task it was dragged from
-  (`expectedTaskId`, null for the project). If the artifact moved since, the
-  server rejects the move and asks for a new drag.
+  (`expectedTaskId`, null for the project) and the folder, if the drag knew it
+  (`expectedFolderId`). If the artifact moved since, the server rejects the
+  move and says to check where it is now.
+- A move the server refuses closes the dialog, which has nothing to change. Any
+  other error, such as a lost connection, leaves it open for a retry.
+- A move names a task or a folder, never both. A task with `folderId`, null
+  included, is rejected.
 - `artifactCount` drops on the task it leaves and rises on the task it joins.
 - A move into a task clears the pin: only project artifacts are pinned. The
   confirm dialog says a pinned one leaves the sidebar; dragged from its
@@ -277,7 +444,8 @@ Rules:
   Task rows in a table keep taking task artifacts only, with no dialog
   (task-to-task).
 - The dialog names the artifact and the task it leaves or joins. Moving a
-  private artifact into a task says it becomes Team.
+  private artifact into a task says it becomes Team, and moving a task's
+  artifact into a private folder that it becomes Private.
 - The thread composer takes task and project artifacts of its own project
   ([Threads](#threads)).
 - OS-2862 shipped moving, the CLI `move --to-project`, and MCP `taskId: null`.
@@ -286,6 +454,165 @@ Rules:
   second window or tab; in one window the sidebar's Artifacts item is the only
   target. Members can drag a pinned sidebar row ([Pins](#pins)) onto a task's
   Resources, an in-window source; the wider UX is OS-3059.
+
+### Moving within the project
+
+OS-3496. Files and folders move between folders and the root, by drag and drop
+or with a picker.
+
+- **Two mutations.** `moveTaskArtifact` takes `folderId` with `taskId: null`:
+  an ID, or null for the root. Absent, a project artifact stays where it is,
+  so older callers keep their meaning. `artifactFolders.move` takes `parentId`,
+  null for the root. Both need `TASK_UPDATE`.
+- **Only the place changes.** A file keeps its ID, link, versions, comments,
+  pin, visibility, `updatedAt`, and `updatedBy`. A [private
+  folder](#private-folders) is the exception for visibility and the pin.
+  Filing a document isn't an edit, and tidying up would otherwise push every
+  moved file to the top of "Last updated". A private file in a team folder
+  stays private.
+- **A folder takes everything along.** What is in it points at the folder, so
+  one row changes, whatever it holds. That includes private files the mover
+  can't see, which stay private. The moved folder's own `updatedAt` and
+  `updatedBy` are stamped, as on an edit; nothing sorts by them.
+- **Rejected:** a folder into itself or a folder inside it, a destination in
+  another project or not there ("Folder not found"), a destination that
+  already holds 200 folders, a folder into one of the other visibility, and
+  someone else's file into a private folder. The server walks up from the
+  destination to find a cycle, one read a level. Names can repeat, so a
+  namesake at the destination is fine.
+- **Stale moves:** the app sends the folder it showed the item in
+  (`expectedFolderId`, `expectedParentId`, null for the root), and the server
+  rejects the move if it is somewhere else by now. The CLI and MCP name the
+  item by ID and send none.
+- **Drag and drop:** drag a card or row onto a folder, onto the
+  [way up](#artifacts-page), or onto a name in the breadcrumb. It moves at once, with a toast that says where. There is no
+  confirm: a move into a private folder changes who sees a file, but so does
+  the header's switch, which has none either. The toast says it: "Now Private:
+  …", or "Now Private and unpinned: …". A private folder under the pointer, on
+  the page or in the breadcrumb, says "Only you and your agents will see it",
+  or for a pinned file "Becomes private and leaves the team's sidebar". For a
+  private file that goes anywhere else the toast ends in "and stays private". A
+  folder doesn't take itself, a folder of the other visibility, or, for a
+  private folder, someone else's file or task artifact. The page's background
+  takes only a task's artifact, which still gets the confirm. A sidebar pin can
+  be dropped on a folder too. It doesn't know its folder, so that move sends no
+  expected one. It doesn't know its file's owner either, so a private folder
+  takes the drop and the server refuses someone else's file.
+- **Picker:** **Move to…** in a card's, row's, or folder's `...` menu and in
+  the artifact page's, for members. It opens where the item is and shows one
+  level: open a folder to go in, the arrow to go back up, **Move here** to
+  move. Its header names the folder and the one above it, with "…" for the
+  ones further up. Each step moves focus: into the new
+  list, or back up to the folder just left, unless it has gone to another button
+  while the list loaded. Move here is disabled at the
+  current location, and a folder can't open itself. Folders that could never
+  take the item aren't listed, and a level with nowhere to go says so ("No
+  other private folders here"). Private folders carry a lock, and in one a
+  line above the buttons says what a Team file loses: "Becomes private: …",
+  or for a pinned one "Becomes private and leaves the team's sidebar: …". A
+  refused destination keeps the picker open, to choose another. If the
+  item itself moved meanwhile, the picker closes, since it started from a
+  place the item has left. The picker subscribes to the level it shows, only
+  while it is open.
+- **Search in the picker** (OS-3501): a field at the top, with focus when the
+  picker opens, except on touch, where the keyboard would cover the list. Results
+  [from every folder](#searching-folders) take the level's place, each with the
+  folder it is in, and the full path in its tooltip. The ones that can't take the
+  item are left out: folders of the other visibility, a moved folder, and
+  everything in it. Arrow keys go through them. A result opens like any folder,
+  with focus on Move here. Until one is open, Move here and New folder are
+  disabled. Until the answer to what is typed is there, no folder opens, so a quick
+  Enter can't pick one from an older list. Escape clears the search first, then
+  closes the picker.
+- **New folder in the picker** (OS-3501): a button beside Cancel puts a name field
+  above the list. The folder is created in the one shown, with its visibility, and
+  opens, with focus on Move here. At the root it is a team folder, or a private
+  one if nothing in the move could go into a team folder. The field's label says
+  which. It has no color choice; Edit… has. Escape leaves the name, not the picker.
+  The folder stays if the move is then canceled. If the folder shown is deleted
+  while the name is typed, creating fails with "Folder not found", so a private
+  folder's name never ends up at the root.
+
+### Undo
+
+OS-3501. The toast after a move, of one item or several, has **Undo** for 10
+seconds. It calls `artifacts.batch.undoMove` with what the move answered: each
+item's old folder and visibility, and whether it lost its pin.
+
+- **It puts back the place, the team's access, and the pin.** A file that turned
+  private on its way into a private folder is a Team file again, and pinned again
+  if it was. The toast then says so: "The team sees it again". Moving it back by
+  hand would leave it private. The pin goes to the end of the sidebar's list,
+  since its old position isn't kept.
+- **Same checks as the move,** one item at a time, and what can go back goes. An
+  item that was moved again stays where it is. So does one whose old folder is
+  gone: the root would be a third place, where nobody put it. "2 of 3 moved back"
+  lists the reasons, as for a move. A full sidebar keeps the file unpinned, and
+  the toast says that.
+- **Only an item's last move can be undone,** even if a later one took it back to
+  the same folder. While a toast is up, the app remembers the last move of each item
+  and leaves it out of an older toast's Undo. It doesn't notice a round trip made by the CLI or in another
+  tab while the toast is up. That would take a counter on every row.
+- **A file shared or made private since the move stays where it is.** That was a
+  separate choice, and Undo must not override it. So the server makes a file Team
+  only when the move itself put it into a private folder, where only its owner can
+  reach it, and never inside a private folder.
+- **Only moves between folders and the root have it.** A move from or to a task
+  asks first and has no Undo.
+- **No CLI command or MCP tool.** Undo belongs to a toast that is on screen for
+  seconds. `move --json` prints each item's old place for several, and `move`,
+  `update --team`, and `pin` put it back.
+
+### Several at once
+
+OS-3503. `artifacts.batch.move` and `artifacts.batch.remove` take 1 to 100
+files and folders in one mutation. The page, the CLI, and MCP share them.
+
+- **Same checks as for one.** Each item goes through the function that moves or
+  deletes a single one (`artifacts/lib/lifecycle.ts`), in the order given. A
+  call signs in once. An ID given twice counts once.
+- **What can go goes.** An item that fails a check stays where it is, and the
+  answer lists it under `failed` with the message a single call would give. A
+  check runs before its item's first write, so a failed item changes nothing.
+  An item that is already there counts as moved; if that was all, the app says
+  nothing. An item in a project the caller
+  can't reach, by membership or by the API key's scope, fails as not there, so the
+  answer names the wrong ID and not the project.
+- **Order matters for folders.** A delete refuses a folder that holds something,
+  even if that is later in the same call. Put what is inside first.
+- `move` answers `{ moved, failed }`. Each moved item has `from`, with the task,
+  folder, and visibility it had, and `unpinned`: what [Undo](#undo) needs to
+  put it back. `remove` answers `{ removed, failed }`.
+- **The limit is 100**, files and folders together. Deletes and moves between
+  folders read only small rows, and each folder on the way down to a destination
+  once, so a full call fits one mutation. Task files cost more: a move to or from a task
+  rewrites each file's comments, and both a move and a delete reread the task for
+  each file. Many files with very long discussions, or a hundred on a task whose
+  description has tens of thousands of characters, can be too much for one call.
+  It then changes nothing. Send fewer at a time.
+- The app sends the place it showed each item in, as for one. A delete sends
+  none.
+- **In the app** a selection moves like one item does: by drag and drop onto a
+  folder or a breadcrumb name, or with **Move to…**.
+  - Dragging a selected item drags the whole selection, and the pointer shows
+    "3 items". An item outside the selection drags alone.
+  - A folder takes the drop if at least one of the items fits, unless the folder
+    itself is selected. The picker lists folders by the same rule, with a selected
+    one disabled. Tasks and the composer don't take a drag of
+    several.
+  - Before a move into a private folder, the picker says how many files turn
+    private and how many of them leave the team's sidebar, for example "2 files
+    become private, and 1 leaves the team's sidebar: only you and your agents
+    will see them." A second line counts what can't go in and stays. A private
+    folder under the pointer shows the first part, or "No file becomes
+    private", and ends in "1 stays" if it can't take one, such as a folder it is
+    in itself, which a search can show beside it: a drop has no confirm.
+  - One toast reports the result: "3 files and 1 folder moved to "Design"", or
+    "2 of 3 moved to "Drafts"" with a line for each reason, such as "1 file left
+    out: only the owner can move a file into a private folder". What went leaves the
+    selection, and what stayed is still selected.
+  - In search results the items can come from different folders. The picker then
+    opens at the root, and what is already in the chosen folder is left out.
 
 ## Lifecycle
 
@@ -558,6 +885,99 @@ is disabled until the artifact has two versions, and the rail says why
 Route: `/o/<org>/<alias>/artifacts`, built with `appRoute` (hard rule 17). The
 sidebar's **Artifacts** row sits under Threads.
 
+- **Folders.** The page shows one folder: the root, or `?folder=<id>`
+  (`appRoute.projectArtifacts(org, alias, folderId)`). Opening a folder pushes
+  a history entry, so back and forward walk through folders.
+  - Folders come first, by name, as short cards in the grid and rows in the
+    list. Files follow, and wait for the folders, so nothing shifts. Phones
+    show two folder cards across. Every folder card is one line at one height:
+    icon, name, lock. A long name is cut with an ellipsis. In cards and rows it
+    has the full width, and gives way to the folder's `...` only while that
+    shows.
+  - Folders that share a name in one place are told apart by the day they were
+    made, with the time if the days match, or the end of their IDs if the
+    minutes do too. The cards and rows don't show it: it is in the folder's
+    tooltip and accessible name, and, since touch opens no tooltip, at the top of
+    its `...` menu and in that button's name. The move picker shows it, also once
+    the folder is open, and so does the toast after a move.
+  - Every folder has a tooltip, on hover and keyboard focus but never on touch, and
+    gone once the mouse moves elsewhere, so it can't take the next folder's click or
+    tap: its full name, then
+    "Created by Ann Lee on Dec 20, 2026". The name comes from
+    `projects.members.listAssignable`, read only while a tooltip is open. It
+    opens after 300 ms, so neither the page load nor a pointer passing over
+    folders adds a subscription. While it loads, or if the creator has
+    left the project, the line says "Created on Dec 20, 2026". A private folder's
+    tooltip ends with "Private: only you and your agents", so its lock has no
+    tooltip of its own.
+  - Type, Owner, and Sort apply to files only; folders stay in view so you can
+    keep browsing. With no matching file they show above "No artifacts match".
+  - A search replaces both with matches from the whole project,
+    [folders](#searching-folders) first. Type and Owner still apply to files
+    only. Folders and files show together once both are there, so nothing shifts.
+    Opening another
+    folder ends the search and closes an open dialog. Each result names its
+    folder ("Artifacts" at the root). In a list row the folder is muted text
+    right after the name and badge, and on phones under them. A folder's card
+    has it on its one line, so the cards are wider, one across on phones, and the
+    tooltip has the full path. Found folders with one name in different places get
+    no date, since where they are tells them apart. The checkbox and the `...`
+    button name the place too. Opening the folder the page already shows ends the
+    search.
+    A folder and what is in it can both be results. Deleting both deletes what is
+    inside first. Inside a folder a
+    line above them says "Results from all folders". `listProjectArtifacts`
+    adds `folderName` and `folderColor` for a search with `withFolderNames`, one
+    read per distinct folder. Only this page asks: a search can match 200 files, and the
+    composer and MCP show no folder.
+  - Inside a folder the header is a breadcrumb: `Artifacts > Design > Q3`. The
+    folder and the two above it always show, and deeper paths fold the rest
+    into a "…". It opens a menu of those folders, from the outermost in, each a
+    link with its icon in the folder's color (OS-3501). It is no drop target of its own:
+    like the rest of the header, it takes a task's artifact into the open folder. Phones show
+    the root, "…", the parent, and the folder.
+  - **The way up** (OS-3527): inside a folder, the grid and the list start with
+    "Artifacts", the root, and then the parent folder by its own name. One level deep the
+    parent is the root, so only "Artifacts" shows. At the root nothing does.
+    - They have the size and grid of folder cards and rows, with an up arrow in the
+      icon, muted text, and no card background. The parent keeps its color and its lock.
+      The tooltip and accessible name say "Up to Design", and for the root "Up to
+      Artifacts, the top level", since a folder can be named "Artifacts" too. The root is
+      always first.
+    - A click opens the folder. A drop moves there as a drop on its name in the
+      breadcrumb does, with the same rules, notes, and Undo. Of the two, only the one
+      under the pointer lights up.
+    - They are no items of the folder: no checkbox, no `...` menu, no drag, and
+      [selecting](#selecting-several) leaves them out. A modifier click stays the browser's.
+    - They stay while a Type or Owner filter is on, and above "This folder is empty".
+      Search results come from every folder, so there they don't show. Viewers see them too.
+    - They come from the path the breadcrumb already reads, so they add no query. Folders
+      wait for that path, and until then the grid shows a row of folder card skeletons.
+    - No CLI command or MCP tool: it is a visual change, and both can already move to a
+      parent or the root.
+  - New document, Private document, and Upload create in the open folder.
+    **New folder** is in the same menu, and at the root **Private folder**. In a
+    private folder everything new is private, so Private document is left out.
+  - A private folder carries the lock of a private file, in the list and beside
+    its name in the breadcrumb, and its accessible name says "private folder".
+    It sorts by name among the team's.
+  - A folder's `...` menu: Select, Edit…, Move to…, Copy link, Copy ID, Delete… .
+    Select, Edit, Move, and Delete are for members. Edit, New folder, and Private folder
+    open one dialog, with the [color](#folder-colors) beside the name as in the
+    List dialog. Editing sends only what changed, so it doesn't undo a
+    teammate's change to the other one.
+  - Files and folders [move](#moving-within-the-project) by drag and drop or
+    from their `...` menu.
+  - Members can [select several](#selecting-several) files and folders.
+  - An empty folder says "This folder is empty" and offers New document and
+    New folder. In a private one it says who sees what is added.
+  - When a focused file or folder leaves the page (moved or deleted), focus
+    goes to the next item, else the one before, else the search field. After
+    New folder in an empty folder, whose button goes away, it goes to the new
+    folder. Focus that had moved on to the toolbar or header stays there.
+  - A folder that is gone, in another project, or not yours to see shows
+    "Folder not found" with a "Back to artifacts" link. Deleting the open folder
+    from a search's results leads to the nearest folder left above it instead.
 - **Pagination:** the grid and the list load pages as you scroll
   (`convex-helpers/react`'s `usePaginatedQuery`, which pins each loaded page's
   end, so a rerun can't skip or repeat rows across pages; stream pages don't
@@ -593,24 +1013,28 @@ sidebar's **Artifacts** row sits under Threads.
   - "Updated …";
   - the `preview` in muted text, fading out over its last lines.
 
-  Pin and `...` appear on hover; a pinned artifact keeps its pin in view.
+  Pin and `...` appear on hover, the pin in the card's right corner and `...`
+  to its left. A pinned artifact keeps its pin in view, and it doesn't move.
 - **List rows** show icon, name, type badge, and lock, and end in the
   relative time. On hover, keyboard focus within the row, or an open menu, the
-  time gives way to the row's `...`; the pin sits just before it, as on cards
-  (in view when pinned, on hover otherwise). Touch screens show `...` in the
+  time gives way to the row's `...`; the pin sits just before it, in view when
+  pinned and on hover otherwise. Touch screens show `...` in the
   time's place.
 - **Empty states.** The "No artifacts yet" panel sits 80px below the toolbar,
   centered horizontally. It offers members
   **Write the first document**. A filter or search with no match shows
-  an unframed message with **Clear filters**, which resets search, Type, and owner, keeps the sort, and moves
+  an unframed message with **Clear filters** (**Clear search** if only the search
+  is set), which resets search, Type, and owner, keeps the sort, and moves
   focus to the search box.
-- **The `...` menu:** Pin/Unpin, Copy link, Copy ID,
-  Delete…. Delete is for members. It asks first, since there is no undo, and
+- **The `...` menu:** Select, Pin/Unpin, Move to…, Copy link, Copy ID,
+  Delete…. Select, Move and Delete are for members. Delete asks first, since there is no undo, and
   says the artifact's version history and comments go with it.
 - **Opening an artifact** uses the existing full-page route. A project
   artifact has no "Back to task" button: the name is followed by an
   "Artifacts" breadcrumb, where a task artifact shows its task ref, and that is
-  the way back (hidden on phones, where the name needs the room). A Markdown
+  the way back. On phones, where the name needs the room, a back arrow in the
+  type icon's place does it. For an
+  artifact in a folder the breadcrumb is the folder's name and opens it. A Markdown
   project artifact also shows its name as a large title above the document,
   below the toolbar: a plain text field (placeholder "Untitled", no
   formatting) bound to the header's name, so typing in either updates both
@@ -634,9 +1058,55 @@ sidebar's **Artifacts** row sits under Threads.
 - **The header** shows the Private/Team menu (owner only) as the first
   control of its right-hand group, then pin, comments, and the `...` menu
   ([task artifacts](task-artifacts.md#task-sidebar-behavior)). Members
-  get Delete… at the bottom of that menu; everyone gets Copy link.
-  Deleting from the full page goes to the Artifacts page before the delete
-  is sent, so the page never shows "Artifact not found".
+  get Move to… in that menu and Delete… at its bottom; everyone gets Copy link.
+  Deleting from the full page goes to the Artifacts page (the artifact's
+  folder, if it has one) before the delete is sent, so the page never shows "Artifact not found".
+
+### Selecting several
+
+OS-3503. Members select files and folders in the grid and the list, and move or
+delete them together. Viewers can't select. With nothing selected the page looks
+as it did before.
+
+- **With a mouse**, as on the task table: Cmd or Ctrl click adds or removes an
+  item, and Shift click selects the range from the first one. An item's checkbox
+  does the same, and drags the item like the icon under it. It takes the icon's place on hover and keyboard focus, and on
+  what is selected. Every other item keeps its icon while something is selected:
+  it tells a folder from a file, and its color finds the folder to drop on. A
+  plain click still opens the item. So for members Cmd click no longer opens a new tab. Middle click and the
+  browser's own menu still do.
+- **With the keyboard:** Shift + an arrow moves focus to the next or previous
+  item, in reading order in the grid too, and selects from where the selection
+  started to there. With nothing selected, it starts at the focused item. On the
+  toolbar, an item's own buttons or another control the keys do nothing. Space on a focused
+  checkbox toggles it. Escape clears the selection, and Cmd/Ctrl + Backspace
+  opens the delete confirm. None of them work in a text field or while a dialog
+  or menu is open.
+- **On touch** there is no hover, so **Select** in an item's `...` menu starts.
+  While something is selected, a tap selects instead of opening, and what is
+  selected shows its checkbox. So does one that a tablet's keyboard focuses.
+- **Toolbar.** The task table's floating toolbar (`SelectionToolbar`) shows from
+  the first selected item, with "3 selected", **Move to…**, **Delete**, and
+  **Clear selection**. On phones it sits above the bottom navigation. Above 100
+  items Move and Delete look off, but the keyboard still reaches them: their
+  tooltip says why, and a click does nothing but say it in a toast. So do
+  Cmd/Ctrl + Backspace and a drag of more than 100, in the same words. The bar is a `toolbar` and its count a live region, so a screen
+  reader hears it. On screens narrower than 1088 px toasts rise above the bar
+  (`globals.css`), for the task table too: what a move left out is still selected.
+- **The `...` menu of a selected item acts on all of them**, as a drag of one
+  does: it says "Move 3 selected to…" and "Delete 3 selected…". From the keyboard
+  the toolbar is at the end of the page; this is two Tabs away. The menu's other
+  actions, and the menu of an item outside the selection, act on that item alone.
+- **What ends it.** Opening another folder clears the selection. An item that
+  leaves the page, by a filter, a search, or a teammate's move, leaves the
+  selection too, and is not selected again when it comes back. While a filter or
+  search still loads, nothing is dropped.
+- **Delete** asks once and counts: "Delete 3 files and 1 folder?" It says what
+  goes with the files, that only empty folders are deleted, and that it can't be
+  undone. The dialog waits for the answer. What couldn't be deleted stays
+  selected, and one toast says how many and why, as for a
+  [move](#several-at-once).
+- After Clear selection, focus goes back to the item the selection started from.
 
 ## Threads
 
@@ -817,9 +1287,9 @@ and to pass `project` to create a project artifact in a thread that has a task.
 `convoy artifacts` is the full surface. `convoy tasks artifacts` stays as an
 alias for existing scripts.
 
-- `list [--task <ref>] [--private|--team]`
+- `list [--task <ref>] [--folder <folderId>] [--private|--team]`
 - `get <id> [--version <versionId>]`
-- `create [--task <ref> | --project] [--private|--team] --name … (--content … | --content-file …) [--content-type markdown|html] [--preview …]`
+- `create [--task <ref> | --project] [--folder <folderId>] [--private|--team] --name … (--content … | --content-file …) [--content-type markdown|html] [--preview …]`
 - `update <id> [--name …] [--content … | --content-file …] [--preview …] [--private|--team]`
 - `--preview` is rejected for Markdown artifacts, whose preview is derived.
 - On `create`, `--project` takes an optional value (`--project [id]`), so a
@@ -842,12 +1312,39 @@ alias for existing scripts.
 - `upload-image` still takes a task: project files belong to the project, so
   any task of it works for a project artifact's images.
 - `replace <id> …` (unchanged rules)
-- `move <id> (--to-task <ref> | --to-project)`
+- `move <id...> (--to-task <ref> | --to-project | --to-folder <folderId> | --to-root)`.
+  `--to-project` leaves a project artifact in its folder; `--to-root` takes it out.
 - `pin <id>`, `unpin <id>`
 - `versions <id>`, `restore <id> --version <versionId>` (OS-2864). `get
   --version` prints that version's name and content.
-- `delete <id>`
+- `delete <id...>`
+- `move`, `delete`, `folders move`, and `folders delete` take up to 100 IDs
+  (OS-3503). One ID calls the same mutation and prints the same output as
+  before. [Several](#several-at-once) print what went and what stayed, as
+  `{ moved, failed }` or `{ removed, failed }` with `--json`, and the command
+  exits 1 if anything stayed. Files and folders have their own commands, so one
+  call can't mix them.
 - `threads <id>`: the threads about the artifact ([artifact sidebar](#artifact-sidebar)).
+- `folders list [--parent <folderId> | --search <text>]`, `folders create --name <name>
+  [--parent <folderId>] [--color <hex>] [--private]`, `folders update <folderId>
+  [--name <name>] [--color <hex> | --clear-color]`, `folders delete <folderId...>`
+  (OS-3495), and `folders move <folderId...> (--to-folder <folderId> | --to-root)`
+  (OS-3496). `update` replaced `rename` before either shipped and, as for Lists,
+  needs at least one change (OS-3509). `list` shows one level; without
+  `--parent`, the root's folders. It marks a private folder with `private` and
+  ends a colored one's line with the color. `--private` (OS-3497) is for a folder at the root; with
+  `--parent` a folder has its parent's visibility anyway, and `--private` in a
+  team folder fails. `list --search` (OS-3501) finds [folders by
+  name](#searching-folders) in the whole project, so it doesn't combine with
+  `--parent`. Each line ends in where the folder is, `in Design / Q3` or `at the
+  root`, and `--json` has the `path`.
+- `create --folder` means a project artifact in that folder, Team unless
+  `--private` or the folder is private, and takes the folder's project when no `--project` names one.
+  `list --folder` lists the files directly in it. Neither combines with a
+  task. Without `--folder`, `list` still covers the whole project, and a
+  nested artifact's line ends in `folder=<id>`.
+- `list --folder` and `folders list --parent` fail with "Folder not found" for
+  a folder that isn't there; an empty list means an empty folder.
 
 ## MCP
 
@@ -865,7 +1362,14 @@ new name and, for existing configs, its old `*_task_artifact*` name
 - `update_artifact` adds `visibility` and `preview`.
 - `list_artifacts` returns `preview` in each summary that has one, so
   agents can scan artifacts without fetching content.
-- `move_artifact`: `taskId: null` moves to the project.
+- `move_artifact`: `taskId: null` moves to the project. `folderId` moves to a
+  folder, or to the root with null, and needs no `taskId` (OS-3496).
+- `move_artifact`, `delete_artifact`, `move_artifact_folder`, and
+  `delete_artifact_folder` take one ID, or up to 100 as `artifactIds` or
+  `folderIds` (OS-3503). Passing both, or neither, is invalid. One ID answers as
+  before. [Several](#several-at-once) answer `{ moved, failed }` or
+  `{ removed, failed }`, and the call succeeds even if some items stayed. No new
+  tools: each one would add to every agent's context.
 - OS-2860 shipped `create_artifact`'s `project` and `preview`, `preview` on
   `update_artifact`, and the project list, which returns its first 100
   artifacts. OS-2861 added `visibility` to both, which on create implies
@@ -873,6 +1377,20 @@ new name and, for existing configs, its old `*_task_artifact*` name
   passed.
 - New tool: `list_artifact_versions { artifactId }`, the first 100
   versions without content (OS-2864, with `versionId` on `get_artifact`).
+- Folders (OS-3495): `list_artifact_folders { parentId?, search? }`,
+  `create_artifact_folder { name, parentId?, visibility?, color? }`,
+  `update_artifact_folder { folderId, name?, color? }`, `delete_artifact_folder { folderId }`. `create_artifact`
+  and `list_artifacts` take `folderId`, and summaries carry it. Listing a
+  missing folder fails, as on the CLI. OS-3497 added `visibility` to
+  `create_artifact_folder` and to each listed folder. OS-3509 added `color` there
+  and to `update_artifact_folder`, where null clears it. OS-3501 added `search`, which
+  [finds folders by name](#searching-folders) in the whole project and gives each a
+  `path` of the folder names above it. It doesn't combine with `parentId`. OS-3496 added `move_artifact_folder
+  { folderId, parentId }`, with null for the root. It is its own tool, like
+  `move_artifact`, so a rename and a move can't half succeed. `create_artifact` with a `folderId` and
+  no `projectId` uses the folder's project. A team
+  Space's agent gets no folder tools and no `folderId` argument: its key can't
+  list project artifacts either.
 - **No MCP tools for pins or restore.** Pinning arranges the sidebar for
   people, and restore is a human decision after reading history. Both stay
   CLI and UI only (hard rule 19 reason).
@@ -897,4 +1415,3 @@ commands already emit the event through the same mutations.
 - Per-user pins (a `userId` on `artifactPins`).
 - Search over artifact content, and artifacts in the command palette (OS-2858).
 - Live co-editing; descriptions come first in OS-2849.
-- Folders or nesting.

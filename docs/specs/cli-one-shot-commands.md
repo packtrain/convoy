@@ -43,14 +43,19 @@ Commands covered:
 - `convoy tasks attachments download <taskId> <attachmentId> [--output <path>] [--force]`
 - `convoy tasks attachments move <taskId> <attachmentId> --to-task <taskId>`
 - `convoy tasks attachments delete <taskId> <attachmentId> [--yes]`
-- `convoy artifacts list [<taskId|ref> | --task <ref> | --private | --team]`
+- `convoy artifacts list [<taskId|ref> | --task <ref> | --private | --team | --folder <folderId>]`
 - `convoy artifacts get <artifactId> [--version <versionId>]`
-- `convoy artifacts create [<taskId|ref> | --task <ref> | --project [id]] [--private | --team] ...`
+- `convoy artifacts create [<taskId|ref> | --task <ref> | --project [id]] [--private | --team] [--folder <folderId>] ...`
 - `convoy artifacts update <artifactId> [--private | --team] ...`
-- `convoy artifacts move <artifactId> (--to-task <taskId|ref> | --to-project)`
+- `convoy artifacts move <artifactIds...> (--to-task <taskId|ref> | --to-project | --to-folder <folderId> | --to-root)`
 - `convoy artifacts pin <artifactId>`, `convoy artifacts unpin <artifactId>`
 - `convoy artifacts versions <artifactId>`, `convoy artifacts restore <artifactId> --version <versionId>`
-- `convoy artifacts delete <artifactId>`
+- `convoy artifacts delete <artifactIds...>`
+- `convoy artifacts folders list [--parent <folderId> | --search <text>]`
+- `convoy artifacts folders create --name <name> [--parent <folderId>] [--color <hex>] [--private]`
+- `convoy artifacts folders update <folderId> [--name <name>] [--color <hex> | --clear-color]`
+- `convoy artifacts folders move <folderIds...> (--to-folder <folderId> | --to-root)`
+- `convoy artifacts folders delete <folderIds...>`
 - `convoy artifacts threads <artifactId>`
 - `convoy artifacts upload-image <taskId|ref> <file>`
 - `convoy tasks artifacts ...` is an alias that hands its arguments to
@@ -653,6 +658,7 @@ does not repeat". `--limit` takes a whole number from 1.
 - Without one, reads every page of `artifacts.artifacts.listProjectArtifacts` for the
   project (`--project`, else the configured one): the team's artifacts and your private ones.
   `--private` (`owner: "private"`) or `--team` (`owner: "team"`) narrows it; neither combines with a task.
+  `--folder <folderId>` lists only what is directly in that folder; without it every folder is covered.
 - Returns artifact summaries only (no content). `--json` includes each `preview` there is; the text output shows names and IDs, and `private` on private ones.
 - An empty task value fails instead of listing the project.
 
@@ -670,6 +676,8 @@ does not repeat". `--limit` takes a whole number from 1.
 - The task (`<taskId>` or `--task`) accepts an ID or ref, resolved like `tasks get` (`--project`, `--org`).
 - Without a task, `--project` (bare or with an ID or alias) creates a project artifact, Team unless
   `--private`. `--private` or `--team` without a task means `--project`; they conflict with each other.
+- `--folder <folderId>` creates it in that folder, in the folder's own project unless `--project` names one. In a private folder it is private, and `--team` fails.
+  It fails with a task.
 - Neither a task nor `--project` sends no target, and the server applies the agent default
   (docs/specs/project-artifacts.md#agent-defaults): it fails outside a Convoy thread. An empty task value fails.
 - Supports `--name`, `--content`, `--content-file`, `--content-type`, `--preview`, and `--run-id`.
@@ -687,17 +695,30 @@ does not repeat". `--limit` takes a whole number from 1.
 
 ### `artifacts move`
 
-- Calls `artifacts.artifacts.moveTaskArtifact`.
-- Usage: `convoy artifacts move <artifactId> (--to-task <taskId> | --to-project)`.
-- Exactly one of `--to-task` and `--to-project` is required.
+- Calls `artifacts.artifacts.moveTaskArtifact` for one ID. Several IDs, up to
+  100, go in one `artifacts.batch.move`
+  ([project-artifacts.md](project-artifacts.md#several-at-once)): what can't move
+  stays, the rest go through, and the command exits 1. Text output prints "Moved
+  2 of 3" with each ID and each error, and JSON output is `{ moved, failed }`.
+- Usage: `convoy artifacts move <artifactIds...> (--to-task <taskId> | --to-project | --to-folder <folderId> | --to-root)`.
+- Exactly one of the four is required.
 - `--to-task` accepts a task ID or ref, resolved like `tasks get` (`--project`,
   `--org`). A private project artifact moved into a task becomes Team, and the
   help says so: the CLI has no confirm dialog.
 - `--to-project` moves the artifact out of its task into its own project, as a
-  Team artifact ([project-artifacts.md](project-artifacts.md#moving)).
-- JSON output returns `{ artifactId, taskId }`, with `taskId: null` after a
-  move to the project. Text output says `Location: project` and claims no
-  visibility: a project artifact sent there stays as it is.
+  Team artifact ([project-artifacts.md](project-artifacts.md#moving)). One
+  already in the project stays in its folder.
+- `--to-folder` and `--to-root` send `folderId` (null for the root) and change
+  only where a project artifact is
+  ([project-artifacts.md](project-artifacts.md#moving-within-the-project)),
+  except that a private folder also makes it private
+  ([rules](project-artifacts.md#private-folders)).
+- For one ID, JSON output returns `{ artifactId, taskId }`, with `taskId: null` after a
+  move to the project, plus `folderId` for `--to-folder` and `--to-root`.
+- Text output names the place: `Task: <id>`, `Folder: <id>`,
+  `Location: project root` for `--to-root`, or `Location: project` for
+  `--to-project`. It claims no visibility: a project artifact sent there stays
+  as it is.
 
 ### `artifacts pin` / `artifacts unpin`
 
@@ -727,7 +748,32 @@ does not repeat". `--limit` takes a whole number from 1.
 
 ### `artifacts delete`
 
-- Calls `artifacts.artifacts.deleteTaskArtifact`.
+- Calls `artifacts.artifacts.deleteTaskArtifact` for one ID, and
+  `artifacts.batch.remove` for several, with the same output and exit code as
+  `artifacts move`; JSON output is `{ removed, failed }`.
+
+### `artifacts folders`
+
+- `list`, `create`, `update`, `move` and `delete` call `artifacts.artifactFolders.list`,
+  `create`, `update`, `move` and `remove` ([project-artifacts.md](project-artifacts.md#folders)).
+- `list` and `create` use the project (`--project`, else the configured one);
+  `--parent <folderId>` is the folder to look or create in, else the root.
+- `list --search <text>` calls `artifacts.artifactFolders.search` instead and prints
+  where each folder is. It fails together with `--parent`.
+  A missing folder fails with "Folder not found", here and in `artifacts list --folder`.
+- `create --private` makes a private folder. `list` text output marks a private
+  folder with `private` and ends a colored one's line with its color; `--json`
+  has each folder's `visibility` and `color`.
+- `update` needs at least one of `--name`, `--color` and `--clear-color`. The
+  last two exclude each other; `--clear-color` sends `null`.
+- `move` needs exactly one of `--to-folder` and `--to-root`, so a forgotten
+  target never means the root.
+- JSON output: `list` the folders, `create` and `update` `{ folderId }`,
+  `move` `{ folderId, parentId }` (null for the root),
+  `delete` `{ folderId, deleted }`.
+- `move` and `delete` with several IDs use `artifacts.batch`, like
+  `artifacts move`. They take the folders in the order given, so to delete a
+  folder and the one it is in, name the inner one first.
 
 ### `artifacts threads`
 

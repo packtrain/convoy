@@ -190,6 +190,43 @@ describe("parseConvoyArtifactToolPart", () => {
     } as const);
     expect(toProject).toMatchObject({ action: "Moved artifact to the workspace", artifactId: "k123abc" });
     expect(toProject).not.toHaveProperty("taskRef");
+
+    for (const [input, action] of [
+      [{ folderId: "folder_1" }, "Moved artifact to a folder"],
+      [{ folderId: null }, "Moved artifact to the workspace"],
+    ] as const) {
+      const toFolder = parseConvoyArtifactToolPart({
+        type: "dynamic-tool",
+        toolName: "mcp__convoy__move_artifact",
+        toolCallId: "call_7e",
+        state: "output-available",
+        input: { artifactId: "k123abc", ...input },
+        output: textBlocks(null),
+      } as const);
+      expect(toFolder).toMatchObject({ action, artifactId: "k123abc" });
+    }
+  });
+
+  // The tests above name one artifact; several have no single link, and can go through in part.
+  test("several artifacts in one call are counted, without a link", () => {
+    const row = (toolName: string, input: Record<string, unknown>, output?: unknown) =>
+      parseConvoyArtifactToolPart({
+        type: "dynamic-tool",
+        toolName,
+        toolCallId: "call_7f",
+        input: { artifactIds: ["a1", "a2", "a3"], ...input },
+        ...(output === undefined ? { state: "input-available" } : { state: "output-available", output: textBlocks(output) }),
+      } as Parameters<typeof parseConvoyArtifactToolPart>[0]);
+    const moved = row("mcp__convoy__move_artifact", { folderId: "folder_1" }, { moved: [{}, {}, {}], failed: [] });
+    expect(moved).toMatchObject({ action: "Moved 3 artifacts to a folder" });
+    expect(moved).not.toHaveProperty("artifactId");
+    expect(row("mcp__convoy__move_artifact", { taskId: "OS-1711" })).toMatchObject({ action: "Move 3 artifacts", taskRef: "OS-1711" });
+    expect(row("mcp__convoy__delete_artifact", {}, { removed: [{}, {}], failed: [{}] })).toMatchObject({ action: "Deleted 2 of 3 artifacts" });
+    // The server counts a repeated ID once.
+    const repeated = { artifactIds: ["a1", "a1"] };
+    expect(row("mcp__convoy__delete_artifact", repeated)).toMatchObject({ action: "Delete 1 artifact" });
+    expect(row("mcp__convoy__delete_artifact", repeated, { removed: [], failed: [{}] })).toMatchObject({ action: "Deleted 0 of 1 artifact" });
+    expect(row("mcp__convoy__delete_artifact", {}, "gone")).toBeNull();
   });
 
   test("returns null for other servers and unrecognized output shapes", () => {
