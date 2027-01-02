@@ -1,0 +1,102 @@
+name: Release Desktop
+
+# Builds the Mac app and publishes a GitHub pre-release when the version in
+# tauri.conf.json has no release yet. See docs/specs/desktop-app.md#releases.
+on:
+  push:
+    branches: [main]
+    paths: [apps/desktop/src-tauri/tauri.conf.json, .github/workflows/release-desktop.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: release-desktop
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write # creates the tag and the release
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check whether this version is already released
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(jq -er .version apps/desktop/src-tauri/tauri.conf.json)
+          TAG="desktop-v$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          # List instead of view, so an API error fails the job rather than reading as "not released".
+          TAGS=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft | not) | .tag_name')
+          if grep -Fxq "$TAG" <<< "$TAGS"; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "$TAG is already released. Nothing to do."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "$TAG is new. Building it."
+          fi
+
+      - if: steps.check.outputs.publish == 'true'
+        uses: pnpm/action-setup@v4
+
+      - if: steps.check.outputs.publish == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+
+      - if: steps.check.outputs.publish == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - if: steps.check.outputs.publish == 'true'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Build one app for Apple Silicon and Intel
+        if: steps.check.outputs.publish == 'true'
+        run: pnpm desktop:build --target universal-apple-darwin --bundles dmg -- --locked
+
+      - name: Test native code
+        if: steps.check.outputs.publish == 'true'
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --lib
+
+      - name: Check the app inside the disk image
+        if: steps.check.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          DMG="apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/Convoy_${VERSION}_universal.dmg"
+          MOUNT="$RUNNER_TEMP/convoy-dmg"
+          hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MOUNT"
+          APP="$MOUNT/Convoy.app"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          lipo "$APP/Contents/MacOS/"* -verify_arch arm64 x86_64
+          test "$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")" = "$VERSION"
+          hdiutil detach "$MOUNT"
+          echo "DMG=$DMG" >> "$GITHUB_ENV"
+
+      - name: Publish the pre-release
+        if: steps.check.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.check.outputs.tag }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          Early Mac build for Apple Silicon and Intel. Needs macOS 13 or later.
+
+          1. Install [Node.js](https://nodejs.org), then run `npm install -g @useconvoy/cli@latest`.
+          2. Open the `.dmg` and drag Convoy to Applications.
+          3. Open Convoy. macOS blocks it, because Apple has not notarized this build.
+          4. Go to **System Settings → Privacy & Security** and choose **Open Anyway**.
+
+          This build does not update itself. Download the next release to update.
+          NOTES
+          # Pre-release keeps the self-hosted release as the repository's "Latest".
+          gh release create "$TAG" "$DMG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Convoy Desktop v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --prerelease

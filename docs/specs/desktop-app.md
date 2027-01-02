@@ -662,6 +662,32 @@ PSS levelled off near 130 MiB with a constant thread count. WebKitGTK keeps its
 network process, plus one shared-memory descriptor per closed window, until
 Quit. These numbers say nothing about WKWebView: repeat the check on a Mac.
 
+## Releases
+
+[`release-desktop.yml`](../../.github/workflows/release-desktop.yml) publishes the
+Mac app to GitHub. It has no CLI command, because only CI publishes releases.
+
+1. Bump `version` in `apps/desktop/src-tauri/tauri.conf.json`. This is the version
+   the app shows. The ones in `package.json` and `Cargo.toml` are not used.
+2. Merge to `main`.
+
+The workflow stops if `desktop-v<version>` is already released. Otherwise it
+builds one `.dmg` for Apple Silicon and Intel, runs the native tests, and checks
+the signature, both architectures and the version of the app inside the `.dmg`.
+Then it creates the `desktop-v<version>` tag and a pre-release with the `.dmg`.
+If a run fails, fix the cause and choose **Actions → Release Desktop → Run
+workflow** on `main`.
+
+Desktop has its own tags because `v*` releases are for self-hosting. Marking
+Desktop builds as pre-releases keeps the self-hosted one as "Latest".
+
+Until OS-3159 is finished, a release build has these limits:
+
+- Apple has not notarized it. macOS blocks the first launch until the user
+  chooses Open Anyway in System Settings → Privacy & Security.
+- It needs Node.js and the Convoy CLI installed separately.
+- It does not update itself, and there is no Windows build.
+
 ## Dev commands
 
 ```bash
@@ -673,13 +699,13 @@ pnpm desktop:build        # production bundle
 pnpm desktop:types:check  # frontend typecheck
 ```
 
-A local `Convoy.app` has no usable signature, so macOS can refuse it a work
-folder in Documents, Desktop or Downloads without asking. Runs then fail with
-`EPERM`. Sign it and reset the permission after each build, before opening it:
+`signingIdentity: "-"` in `tauri.conf.json` gives each build an ad-hoc signature,
+which needs no Apple account. macOS ties folder permissions to the signature, so
+after a rebuild it can refuse the app a work folder in Documents without asking.
+Runs then fail with `EPERM`. Reset the permission after each build, before
+opening the app:
 
 ```bash
-APP=apps/desktop/src-tauri/target/release/bundle/macos/Convoy.app
-codesign --force --deep --sign - --identifier com.convoy.desktop "$APP"
 tccutil reset SystemPolicyDocumentsFolder com.convoy.desktop
 ```
 
