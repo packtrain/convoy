@@ -706,7 +706,7 @@ describe("task List management", () => {
     );
     fireEvent.click(screen.getByLabelText("Select color"));
 
-    const colorButton = await screen.findByLabelText("#3b82f6");
+    const colorButton = await screen.findByLabelText("Blue");
     fireEvent.pointerDown(colorButton);
     fireEvent.click(colorButton);
 
@@ -1204,7 +1204,7 @@ describe("task List management", () => {
       target: { value: "Colored List" },
     });
     fireEvent.click(screen.getByLabelText("Select color"));
-    fireEvent.click(await screen.findByLabelText("#fca5a5"));
+    fireEvent.click(await screen.findByLabelText("Light red"));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => {

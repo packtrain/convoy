@@ -34,7 +34,7 @@ import { getErrorMessage, showConvexErrorToast } from "@/lib/errors";
 import { AppLink, appRoute, href, shouldHandleInPlaceNavigation, type RouteTarget } from "@/lib/navigation";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import { iconUnderCheckbox, ItemCheckbox, SELECTED_ITEM, selectLinkProps, SelectMenuItem, type ItemSelect } from "./artifact-selection";
+import { deleteLabel, iconUnderCheckbox, ItemCheckbox, moveLabel, SELECTED_ITEM, selectLinkProps, SelectMenuItem, type ItemSelect } from "./artifact-selection";
 
 // Folders on the Artifacts page (docs/specs/project-artifacts.md#artifacts-page).
 
@@ -83,10 +83,15 @@ export function PrivateLock({ visibility }: { visibility: ArtifactFolder["visibi
 
 function privateDropText({ isPinned, several }: DropTarget["dragged"]): string {
   if (!several) return isPinned ? "Becomes private and leaves the team's sidebar" : "Only you and your agents will see it";
-  // Private already, or not going in.
-  if (several.files === 0) return "No file becomes private";
-  const files = several.files === 1 ? "1 file becomes private" : `${several.files} files become private`;
-  return several.pinned === 0 ? files : `${files}, ${several.pinned} ${several.pinned === 1 ? "leaves" : "leave"} the team's sidebar`;
+  const { files, pinned, staying } = several;
+  return [
+    // None: private already, or not going in.
+    files === 0 ? "No file becomes private" : files === 1 ? "1 file becomes private" : `${files} files become private`,
+    pinned > 0 && `${pinned} ${pinned === 1 ? "leaves" : "leave"} the team's sidebar`,
+    staying > 0 && `${staying} ${staying === 1 ? "stays" : "stay"}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
 }
 
 /** On a private folder's edge while a drag is over it: a drop has no confirm, so the target says who will see the file. */
@@ -112,7 +117,7 @@ function HiddenFoldersMenu({ folders, link }: { folders: FolderPath; link: (fold
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-auto max-w-72 min-w-40">
         {folders.map((folder) => (
-          <DropdownMenuItem key={folder._id} asChild>
+          <DropdownMenuItem key={folder._id} asChild className="focus:[--folder-max-l:0.59]">
             <AppLink href={link(folder._id)} title={folder.name}>
               <FolderIcon color={folder.color} />
               <span className="min-w-0 truncate">{folder.name}</span>
@@ -246,6 +251,17 @@ export function FolderItem({
   onDelete: (() => void) | null;
 }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isTooltipOpen, setIsTooltipOpen] = useState(false);
+  const linkRef = useRef<HTMLAnchorElement>(null);
+  // Opened by keyboard focus, it would lie over the next folder and take its click, so it goes once the mouse moves elsewhere.
+  useEffect(() => {
+    if (!isTooltipOpen) return;
+    const onPointerMove = (event: PointerEvent) => {
+      if (!(event.target instanceof Node && linkRef.current?.contains(event.target))) setIsTooltipOpen(false);
+    };
+    window.addEventListener("pointermove", onPointerMove);
+    return () => window.removeEventListener("pointermove", onPointerMove);
+  }, [isTooltipOpen]);
   const isGrid = layout === "grid";
   const location = path && folderLocation(path);
   const details = [location !== undefined && `in ${location}`, distinction && `created ${distinction}`].filter(Boolean);
@@ -255,6 +271,7 @@ export function FolderItem({
   return (
     <div
       {...drop.dropProps}
+      {...dragProps}
       data-item-id={folder._id}
       className={cn(
         "group relative",
@@ -265,12 +282,13 @@ export function FolderItem({
       )}
     >
       {/* The delay keeps it, and its members query, away while the pointer passes over folders. Gone as soon as the pointer leaves. */}
-      <Tooltip delayDuration={300} disableHoverableContent>
+      {/* A tap focuses the link, which would open it on touch. */}
+      <Tooltip delayDuration={300} disableHoverableContent open={isTooltipOpen} onOpenChange={(open) => setIsTooltipOpen(open && !window.matchMedia?.("(hover: none)").matches)}>
         <TooltipTrigger asChild>
           <AppLink
+            ref={linkRef}
             href={link}
             aria-label={[folder.name, folder.visibility === "private" ? "private folder" : "folder", ...details].join(", ")}
-            {...dragProps}
             {...selectProps}
             onClick={(event) => {
               selectProps.onClick?.(event);
@@ -293,7 +311,7 @@ export function FolderItem({
                 {/* No tooltip of its own: it and the folder's would close each other. */}
                 {folder.visibility === "private" && lockIcon}
               </span>
-              <ItemLocation name={location} title="" color={path?.at(-1)?.color} className={isGrid ? "max-w-[45%] shrink-0" : "sm:max-w-48 sm:shrink-0"} />
+              <ItemLocation name={location} title="" color={path?.at(-1)?.color} className={isGrid ? "min-w-20 shrink-[999]" : "sm:max-w-48 sm:shrink-0"} />
             </span>
           </AppLink>
         </TooltipTrigger>
@@ -327,7 +345,7 @@ export function FolderItem({
           ) : null}
           {onMove ? (
             <DropdownMenuItem onSelect={onMove}>
-              <FolderInput /> Move to…
+              <FolderInput /> {moveLabel(select)}
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem onSelect={() => void copyArtifactLink(href(link))}>
@@ -340,7 +358,7 @@ export function FolderItem({
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onSelect={onDelete}>
-                <Trash2 /> Delete…
+                <Trash2 /> {deleteLabel(select)}
               </DropdownMenuItem>
             </>
           ) : null}
@@ -357,8 +375,8 @@ export type FolderDialogTarget =
   | { kind: "delete"; folder: ArtifactFolder };
 
 /** Mounted while a target is set, so each opening starts from its own name and color. */
-export function FolderDialog({ target, onCreated, onClose }: { target: FolderDialogTarget; onCreated: (folderId: Id<"artifactFolders">) => void; onClose: () => void }) {
-  return target.kind === "delete" ? <DeleteFolderDialog folder={target.folder} onClose={onClose} /> : <FolderFormDialog target={target} onCreated={onCreated} onClose={onClose} />;
+export function FolderDialog({ target, onCreated, onDeleted, onClose }: { target: FolderDialogTarget; onCreated: (folderId: Id<"artifactFolders">) => void; onDeleted: (folderId: string) => void; onClose: () => void }) {
+  return target.kind === "delete" ? <DeleteFolderDialog folder={target.folder} onDeleted={onDeleted} onClose={onClose} /> : <FolderFormDialog target={target} onCreated={onCreated} onClose={onClose} />;
 }
 
 function FolderFormDialog({ target, onCreated, onClose }: { target: Exclude<FolderDialogTarget, { kind: "delete" }>; onCreated: (folderId: Id<"artifactFolders">) => void; onClose: () => void }) {
@@ -429,7 +447,7 @@ function FolderFormDialog({ target, onCreated, onClose }: { target: Exclude<Fold
 }
 
 /** Stays open on a refusal: the folder still holds something, and only then is there anything to explain. Closed before the answer, a toast says it. */
-function DeleteFolderDialog({ folder, onClose }: { folder: ArtifactFolder; onClose: () => void }) {
+function DeleteFolderDialog({ folder, onDeleted, onClose }: { folder: ArtifactFolder; onDeleted: (folderId: string) => void; onClose: () => void }) {
   const removeFolder = useMutation(api.artifacts.artifactFolders.remove);
   const [state, setState] = useState<"asking" | "deleting" | "refused">("asking");
   const isPrivate = folder.visibility === "private";
@@ -445,6 +463,7 @@ function DeleteFolderDialog({ folder, onClose }: { folder: ArtifactFolder; onClo
     try {
       await removeFolder({ folderId: folder._id });
       toast.success("Folder deleted");
+      onDeleted(folder._id);
       onClose();
     } catch (error) {
       if (isMounted.current && getErrorMessage(error, "") === errors.ARTIFACT_FOLDER_NOT_EMPTY) return setState("refused");

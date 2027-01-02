@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
+import { colorName } from "@/lib/colors/palette";
 import { ConvexError } from "convex/values";
 import { errors } from "@/convex/artifacts/errors";
 import { api } from "@/convex/_generated/api";
@@ -58,6 +59,7 @@ function answerBatch({ items }: BatchArgs) {
 const batchMove = getFunctionName(api.artifacts.batch.move);
 const batchRemove = getFunctionName(api.artifacts.batch.remove);
 const push = vi.fn();
+const replace = vi.fn();
 
 /** What a folder search finds; undefined while it loads. */
 let foundFolders: unknown[] | undefined = [];
@@ -121,7 +123,7 @@ vi.mock("@/hooks/react/use-debounce", () => ({ useDebounce: (value: string) => (
 vi.mock("@/lib/navigation", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/navigation")>()),
   useRouteParams: () => ({ organizationSlug: "org", projectAlias: "WEB" }),
-  useNavigation: () => ({ location: { pathname: "/o/org/WEB/artifacts", search: locationSearch, hash: "" }, push }),
+  useNavigation: () => ({ location: { pathname: "/o/org/WEB/artifacts", search: locationSearch, hash: "" }, push, replace }),
 }));
 
 // A folder that takes focus opens its tooltip, which measures itself.
@@ -299,6 +301,9 @@ describe("ProjectArtifactsPage", () => {
     expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search artifacts" }));
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: " run " } });
+    // With no filter set there is only the search to clear.
+    expect(screen.getByText("Clear search")).toBeTruthy();
+    expect(screen.getByText("Try another name.")).toBeTruthy();
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name", search: "run", withFolderNames: true });
     // Search ranks by relevance, so the menu says so in place of the sort rows until it clears.
     openMenu();
@@ -464,6 +469,15 @@ describe("ProjectArtifactsPage", () => {
     const reports = screen.getByRole("link", { name: /^Reports, folder/ });
     fireEvent.focus(reports);
     expect((await screen.findByRole("tooltip")).textContent).toBe(`ReportsCreated on ${day(new Date(2026, 2, 5))}`);
+    // The mouse takes over from the keyboard: the tooltip would take the click on the folder below it.
+    fireEvent.pointerMove(screen.getByRole("searchbox"));
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    // A tap focuses the link too, and a tooltip there would take the next one.
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(hover: none)", addEventListener() {}, removeEventListener() {} }));
+    fireEvent.blur(reports);
+    fireEvent.focus(reports);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
     fireEvent.blur(reports);
 
     const links = () => screen.getAllByRole("link").map((link) => link.getAttribute("href"));
@@ -1004,7 +1018,8 @@ describe("ProjectArtifactsPage", () => {
       expect(selected()).toEqual(["Mine", "One", "Two"]);
       toggle("One", "Three");
       expect(selected()).toEqual(["Mine", "Two", "Three"]);
-      expect(screen.getByText("3 selected")).toBeTruthy();
+      const toolbar = within(screen.getByRole("toolbar", { name: "Selection" }));
+      expect(toolbar.getByRole("status").textContent).toBe("3 selected");
       // With a mouse a plain click still opens while something is selected; on touch a tap adds to it.
       let isTouch = false;
       vi.stubGlobal("matchMedia", (query: string) => ({ matches: isTouch && query === "(hover: none)", addEventListener() {}, removeEventListener() {} }));
@@ -1079,7 +1094,9 @@ describe("ProjectArtifactsPage", () => {
       pinnedIds = null;
       rerender(<ProjectArtifactsPage />);
       toggle("One", "Two", "Three", "Reports");
-      fireEvent.click(screen.getByRole("button", { name: "Move to…" }));
+      // As a drag of one of them does, its menu takes them all: the toolbar is far away by Tab.
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Actions for One" }), { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Move 4 selected to…" }));
       const picker = within(await screen.findByRole("dialog", { name: "Move 3 files and 1 folder" }));
       // A selected folder is no destination for the rest.
       expect((picker.getByRole("button", { name: "Reports" }) as HTMLButtonElement).disabled).toBe(true);
@@ -1118,16 +1135,22 @@ describe("ProjectArtifactsPage", () => {
       setUp();
       toggle("One", "Two");
       const over = (element: HTMLElement, store: Map<string, string>) => ({ dataTransfer: { types: [...store.keys()], getData: (type: string) => store.get(type) ?? "", dropEffect: "none" } });
-      const both = dragStart(link("Two"));
+      // By its checkbox too: that covers the icon, where people grab a file.
+      const both = dragStart(screen.getByRole("checkbox", { name: "Select Two" }));
       expect(setDragImage.mock.lastCall?.[0].textContent).toBe("2 items");
       const mine = link("Mine");
       fireEvent.dragOver(mine, over(mine, both));
       expect(screen.getByText("1 file becomes private, 1 leaves the team's sidebar")).toBeTruthy();
+      toggle("Three");
+      const withTheirs = dragStart(link("Two"));
+      fireEvent.dragOver(mine, over(mine, withTheirs));
+      expect(screen.getByText("1 file becomes private, 1 leaves the team's sidebar, 1 stays")).toBeTruthy();
+      toggle("Three");
       // Nothing turns private, and someone else's file wouldn't go in.
       toggle("One", "Three");
       const neither = dragStart(link("Two"));
       fireEvent.dragOver(mine, over(mine, neither));
-      expect(screen.getByText("No file becomes private")).toBeTruthy();
+      expect(screen.getByText("No file becomes private, 1 stays")).toBeTruthy();
       toggle("One", "Three");
       fireEvent.drop(link("Reports"), over(link("Reports"), both));
       await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('2 files moved to "Reports". 1 file stays private', withUndo));
@@ -1139,27 +1162,49 @@ describe("ProjectArtifactsPage", () => {
       fireEvent.drop(link("Reports"), over(link("Reports"), alone));
       await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith('"Three" moved to "Reports"', withUndo));
       expect(selected()).toEqual(["One", "Two"]);
+
+      // A search shows a folder beside one below it, which can't take it.
+      const top = { _id: "f7", name: "Top", visibility: "private" };
+      foundFolders = [{ ...top, path: [] }, { _id: "f8", name: "Below", visibility: "private", path: [top] }];
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value: "o" } });
+      toggle("Top, in Artifacts");
+      const withTop = dragStart(link("Two"));
+      const below = screen.getByRole("link", { name: /^Below/ });
+      fireEvent.dragOver(below, over(below, withTop));
+      expect(screen.getByText("1 file becomes private, 1 leaves the team's sidebar, 1 stays")).toBeTruthy();
     });
 
-    test("more than one call takes are neither deleted nor dragged, and it says why", () => {
+    test("more than one call takes are neither deleted nor dragged, and it says why", async () => {
       setUp();
       cleanup();
       results = Array.from({ length: 101 }, (_, index) => artifact(`b${index}`, `File ${index}.`, { projectId: "project_1", createdBy: "user_me", visibility: "team" }));
       render(<ProjectArtifactsPage />);
       fireEvent.click(link("File 0."), { metaKey: true });
       fireEvent.click(link("File 100."), { shiftKey: true });
-      expect((screen.getByRole("button", { name: "Move to…" }) as HTMLButtonElement).disabled).toBe(true);
+      // Off, but still focusable, so the keyboard gets to the reason too.
+      const limit = ["Up to 100 at a time", { id: "artifact-batch-limit" }];
+      // Within the bar: a role query over 101 cards takes seconds.
+      const bar = within(document.querySelector<HTMLElement>('[data-slot="selection-toolbar"]')!);
+      for (const name of ["Move to…", "Delete selected"]) {
+        const button = bar.getByRole("button", { name });
+        expect(button.getAttribute("aria-disabled")).toBe("true");
+        act(() => button.focus());
+        await waitFor(() => expect(document.querySelector("[role=tooltip]")?.textContent).toBe("Up to 100 at a time"));
+        fireEvent.click(button);
+        expect(toastError).toHaveBeenLastCalledWith(...limit);
+      }
       fireEvent.keyDown(document.body, { key: "Backspace", metaKey: true });
-      expect(toastError).toHaveBeenLastCalledWith(errors.artifactBatchSize(100));
-      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(toastError).toHaveBeenLastCalledWith(...limit);
+      expect(document.querySelector("[role=dialog], [role=alertdialog]")).toBeNull();
       expect(fireEvent.dragStart(link("File 50."), { dataTransfer: { setData() {}, setDragImage } })).toBe(false);
-      expect(toastError).toHaveBeenCalledTimes(2);
+      expect(toastError).toHaveBeenCalledTimes(4);
     });
 
     test("one confirm deletes them, counts files and folders, and leaves selected what isn't empty", async () => {
       setUp();
       toggle("One", "Reports");
-      fireEvent.keyDown(document.body, { key: "Backspace", metaKey: true });
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Actions for Reports" }), { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Delete 2 selected…" }));
       const confirm = within(await screen.findByRole("alertdialog", { name: "Delete 1 file and 1 folder?" }));
       expect(mutate).not.toHaveBeenCalled();
       failures.set("f1", errors.ARTIFACT_FOLDER_NOT_EMPTY);
@@ -1324,6 +1369,67 @@ describe("ProjectArtifactsPage", () => {
     expect(screen.getByRole("dialog", { name: "New folder" })).toBeTruthy();
   });
 
+  // The delete tests act on what the page lists, which was never the open folder before folders were searchable.
+  test("deleting the open folder from a search leads to the nearest folder left above it", async () => {
+    const [top, mid, leaf] = [["f1", "Top"], ["f2", "Mid"], ["f3", "Leaf"]].map(([_id, name]) => ({ _id, name, visibility: "team" as const, projectId: "project_1" }));
+    const openLeaf = () => {
+      cleanup();
+      replace.mockClear();
+      locationSearch = "?folder=f3";
+      folderPath = [top, mid, leaf];
+      foundFolders = [{ ...mid, path: [top] }, { ...leaf, path: [top, mid] }];
+      const view = render(<ProjectArtifactsPage />);
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value: "e" } });
+      return view;
+    };
+    const confirm = async () => fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }));
+    const deleteOne = async (name: string) => {
+      fireEvent.pointerDown(screen.getByRole("button", { name: `Actions for ${name}` }), { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+      await confirm();
+    };
+    openLeaf();
+    await deleteOne("Leaf, in Mid");
+    await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith(appRoute.projectArtifacts("org", "WEB", "f2")));
+    // Another one leaves the page where it is.
+    openLeaf();
+    await deleteOne("Mid, in Top");
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledTimes(2));
+    expect(replace).not.toHaveBeenCalled();
+
+    // The server's answer can come before the delete's, and by then the folder has no path.
+    const view = openLeaf();
+    let answer: (value: null) => void = () => {};
+    mutate.mockReturnValueOnce(new Promise((resolve) => void (answer = resolve)));
+    await deleteOne("Leaf, in Mid");
+    folderPath = null;
+    view.rerender(<ProjectArtifactsPage />);
+    await act(async () => answer(null));
+    expect(replace).toHaveBeenCalledExactlyOnceWith(appRoute.projectArtifacts("org", "WEB", "f2"));
+
+    // Gone to another folder before the answer: it stays there.
+    const left = openLeaf();
+    mutate.mockReturnValueOnce(new Promise((resolve) => void (answer = resolve)));
+    await deleteOne("Leaf, in Mid");
+    locationSearch = "?folder=f1";
+    folderPath = [top];
+    left.rerender(<ProjectArtifactsPage />);
+    await act(async () => answer(null));
+    expect(replace).not.toHaveBeenCalled();
+
+    // A selection: past the parent that went with it, and not at all when the open one stayed.
+    for (const isRefused of [false, true]) {
+      openLeaf();
+      if (isRefused) failures.set("f3", errors.ARTIFACT_FOLDER_NOT_EMPTY);
+      for (const name of ["Leaf, in Mid", "Mid, in Top"]) fireEvent.click(screen.getByRole("checkbox", { name: `Select ${name}` }));
+      fireEvent.click(screen.getByRole("button", { name: "Delete selected" }));
+      await confirm();
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      if (isRefused) expect(replace).not.toHaveBeenCalled();
+      else expect(replace).toHaveBeenCalledExactlyOnceWith(appRoute.projectArtifacts("org", "WEB", "f1"));
+    }
+  });
+
   test("list rows of folders stay mounted when the first file arrives", async () => {
     localStorage.setItem("project-artifacts-layout", "list");
     folders = [{ _id: "f1", name: "Reports" }];
@@ -1352,9 +1458,9 @@ describe("ProjectArtifactsPage", () => {
     const openMenu = (name: string) => fireEvent.pointerDown(screen.getByRole("button", { name }), { button: 0, ctrlKey: false });
     const pickColor = async (color: string) => {
       fireEvent.click(screen.getByRole("button", { name: "Folder color" }));
-      fireEvent.click(await screen.findByRole("button", { name: color }));
-      fireEvent.keyDown(screen.getByRole("button", { name: color }), { key: "Escape" });
-      await waitFor(() => expect(screen.queryByRole("button", { name: color })).toBeNull());
+      fireEvent.click(await screen.findByRole("button", { name: colorName(color) }));
+      fireEvent.keyDown(screen.getByRole("button", { name: colorName(color) }), { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("button", { name: colorName(color) })).toBeNull());
     };
     const saveFolder = async (title: string, { name, color }: { name?: string; color?: string }, action: string) => {
       const dialog = within(await screen.findByRole("dialog", { name: title }));

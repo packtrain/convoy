@@ -368,8 +368,9 @@ server rejects any other value.
   contrast of 1.3:1, and dark purple on a dark one 2.5:1. So the outline keeps
   its hue while its OKLCH lightness is at most 0.63 in the light theme and at
   least 0.6 in the dark one. That gives every color at least 3:1, also on a
-  hovered row. The accent background of a hovered picker row or a list row under
-  a drag is darker in the light theme, so the limit there is 0.59. The fill uses the color as picked, which keeps two
+  hovered row. The accent background of a hovered picker row, a focused row of the
+  "…" menu, or a list row under a drag is darker in the light theme, so the limit
+  there is 0.59. The fill uses the color as picked, which keeps two
   shades of one hue apart.
 
 ### Private folders
@@ -549,8 +550,8 @@ item's old folder and visibility, and whether it lost its pin.
   lists the reasons, as for a move. A full sidebar keeps the file unpinned, and
   the toast says that.
 - **Only an item's last move can be undone,** even if a later one took it back to
-  the same folder. The app remembers the last move of each item and leaves it out of
-  an older toast's Undo. It doesn't notice a round trip made by the CLI or in another
+  the same folder. While a toast is up, the app remembers the last move of each item
+  and leaves it out of an older toast's Undo. It doesn't notice a round trip made by the CLI or in another
   tab while the toast is up. That would take a counter on every row.
 - **A file shared or made private since the move stays where it is.** That was a
   separate choice, and Undo must not override it. So the server makes a file Team
@@ -573,7 +574,8 @@ files and folders in one mutation. The page, the CLI, and MCP share them.
 - **What can go goes.** An item that fails a check stays where it is, and the
   answer lists it under `failed` with the message a single call would give. A
   check runs before its item's first write, so a failed item changes nothing.
-  An item that is already there counts as moved. An item in a project the caller
+  An item that is already there counts as moved; if that was all, the app says
+  nothing. An item in a project the caller
   can't reach, by membership or by the API key's scope, fails as not there, so the
   answer names the wrong ID and not the project.
 - **Order matters for folders.** A delete refuses a folder that holds something,
@@ -582,8 +584,8 @@ files and folders in one mutation. The page, the CLI, and MCP share them.
   folder, and visibility it had, and `unpinned`: what [Undo](#undo) needs to
   put it back. `remove` answers `{ removed, failed }`.
 - **The limit is 100**, files and folders together. Deletes and moves between
-  folders read only small rows, and the way down to the destination once, so a full
-  call fits one mutation. Task files cost more: a move to or from a task
+  folders read only small rows, and each folder on the way down to a destination
+  once, so a full call fits one mutation. Task files cost more: a move to or from a task
   rewrites each file's comments, and both a move and a delete reread the task for
   each file. Many files with very long discussions, or a hundred on a task whose
   description has tens of thousands of characters, can be too much for one call.
@@ -603,7 +605,8 @@ files and folders in one mutation. The page, the CLI, and MCP share them.
     become private, and 1 leaves the team's sidebar: only you and your agents
     will see them." A second line counts what can't go in and stays. A private
     folder under the pointer shows the first part, or "No file becomes
-    private".
+    private", and ends in "1 stays" if it can't take one, such as a folder it is
+    in itself, which a search can show beside it: a drop has no confirm.
   - One toast reports the result: "3 files and 1 folder moved to "Design"", or
     "2 of 3 moved to "Drafts"" with a line for each reason, such as "1 file left
     out: only the owner can move a file into a private folder". What went leaves the
@@ -897,7 +900,9 @@ sidebar's **Artifacts** row sits under Threads.
     tooltip and accessible name, and, since touch opens no tooltip, at the top of
     its `...` menu and in that button's name. The move picker shows it, also once
     the folder is open, and so does the toast after a move.
-  - Every folder has a tooltip, on hover and keyboard focus: its full name, then
+  - Every folder has a tooltip, on hover and keyboard focus but never on touch, and
+    gone once the mouse moves elsewhere, so it can't take the next folder's click or
+    tap: its full name, then
     "Created by Ann Lee on Dec 20, 2026". The name comes from
     `projects.members.listAssignable`, read only while a tooltip is open. It
     opens after 300 ms, so neither the page load nor a pointer passing over
@@ -952,7 +957,8 @@ sidebar's **Artifacts** row sits under Threads.
     New folder in an empty folder, whose button goes away, it goes to the new
     folder. Focus that had moved on to the toolbar or header stays there.
   - A folder that is gone, in another project, or not yours to see shows
-    "Folder not found" with a "Back to artifacts" link.
+    "Folder not found" with a "Back to artifacts" link. Deleting the open folder
+    from a search's results leads to the nearest folder left above it instead.
 - **Pagination:** the grid and the list load pages as you scroll
   (`convex-helpers/react`'s `usePaginatedQuery`, which pins each loaded page's
   end, so a rerun can't skip or repeat rows across pages; stream pages don't
@@ -998,7 +1004,8 @@ sidebar's **Artifacts** row sits under Threads.
 - **Empty states.** The "No artifacts yet" panel sits 80px below the toolbar,
   centered horizontally. It offers members
   **Write the first document**. A filter or search with no match shows
-  an unframed message with **Clear filters**, which resets search, Type, and owner, keeps the sort, and moves
+  an unframed message with **Clear filters** (**Clear search** if only the search
+  is set), which resets search, Type, and owner, keeps the sort, and moves
   focus to the search box.
 - **The `...` menu:** Select, Pin/Unpin, Move to…, Copy link, Copy ID,
   Delete…. Select, Move and Delete are for members. Delete asks first, since there is no undo, and
@@ -1044,9 +1051,10 @@ as it did before.
 
 - **With a mouse**, as on the task table: Cmd or Ctrl click adds or removes an
   item, and Shift click selects the range from the first one. An item's checkbox
-  does the same. It takes the icon's place on hover and keyboard focus, and on
-  every item while something is selected. A plain click still opens the item. So
-  for members Cmd click no longer opens a new tab. Middle click and the
+  does the same, and drags the item like the icon under it. It takes the icon's place on hover and keyboard focus, and on
+  what is selected. Every other item keeps its icon while something is selected:
+  it tells a folder from a file, and its color finds the folder to drop on. A
+  plain click still opens the item. So for members Cmd click no longer opens a new tab. Middle click and the
   browser's own menu still do.
 - **With the keyboard:** Shift + an arrow moves focus to the next or previous
   item, in reading order in the grid too, and selects from where the selection
@@ -1056,13 +1064,20 @@ as it did before.
   opens the delete confirm. None of them work in a text field or while a dialog
   or menu is open.
 - **On touch** there is no hover, so **Select** in an item's `...` menu starts.
-  While something is selected, every item shows its checkbox and a tap selects
-  instead of opening.
+  While something is selected, a tap selects instead of opening, and what is
+  selected shows its checkbox. So does one that a tablet's keyboard focuses.
 - **Toolbar.** The task table's floating toolbar (`SelectionToolbar`) shows from
   the first selected item, with "3 selected", **Move to…**, **Delete**, and
   **Clear selection**. On phones it sits above the bottom navigation. Above 100
-  items Move and Delete are disabled, and their tooltip says why. Cmd/Ctrl +
-  Backspace and a drag of more than 100 do nothing but say it in a toast.
+  items Move and Delete look off, but the keyboard still reaches them: their
+  tooltip says why, and a click does nothing but say it in a toast. So do
+  Cmd/Ctrl + Backspace and a drag of more than 100, in the same words. The bar is a `toolbar` and its count a live region, so a screen
+  reader hears it. On screens narrower than 1088 px toasts rise above the bar
+  (`globals.css`), for the task table too: what a move left out is still selected.
+- **The `...` menu of a selected item acts on all of them**, as a drag of one
+  does: it says "Move 3 selected to…" and "Delete 3 selected…". From the keyboard
+  the toolbar is at the end of the page; this is two Tabs away. The menu's other
+  actions, and the menu of an item outside the selection, act on that item alone.
 - **What ends it.** Opening another folder clears the selection. An item that
   leaves the page, by a filter, a search, or a teammate's move, leaves the
   selection too, and is not selected again when it comes back. While a filter or

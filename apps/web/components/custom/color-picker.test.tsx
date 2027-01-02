@@ -36,5 +36,8 @@ describe("ColorPicker", () => {
     expect(within(paletteGrid as HTMLElement).getAllByRole("button")).toHaveLength(
       24
     );
+    // Read aloud, a color is a name, and the one chosen says so.
+    expect(emptyOption.getAttribute("aria-pressed")).toBe("true");
+    expect(within(paletteGrid as HTMLElement).getByLabelText("Light yellow").getAttribute("aria-pressed")).toBe("false");
   });
 });

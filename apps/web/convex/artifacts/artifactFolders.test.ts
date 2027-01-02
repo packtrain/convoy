@@ -792,5 +792,10 @@ describe("several artifacts and folders at once", () => {
     // And an undo that puts them back in there.
     const { moved } = await asUser.mutation(batch.move, { items, taskId: null, folderId: null });
     expect(await asUser.mutation(batch.undoMove, { items: moved.map(toUndo), folderId: null })).toMatchObject({ failed: [] });
+    // Back into two folders by turns, which share the way down.
+    const places = [await folder("Left", deep), await folder("Right", deep)];
+    const turns = moved.map((item, index) => ({ ...toUndo(item), from: { folderId: places[index % 2], visibility: "team" as const } }));
+    await asUser.mutation(batch.move, { items, taskId: null, folderId: null });
+    expect(await asUser.mutation(batch.undoMove, { items: turns, folderId: null })).toMatchObject({ failed: [] });
   });
 });

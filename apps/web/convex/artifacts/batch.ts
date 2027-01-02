@@ -10,7 +10,7 @@ import { ensure } from "../lib/shared/ensure";
 import { errors } from "./errors";
 import { getVisibleArtifactFolderById } from "./lib/artifactFoldersRepo";
 import { getVisibleArtifactById } from "./lib/artifactsRepo";
-import { moveArtifactTo, moveFolderTo, removeArtifact, removeFolder, undoMove as undoItemMove, type Caller, type FolderDestinationReads } from "./lib/lifecycle";
+import { moveArtifactTo, moveFolderTo, noReads, removeArtifact, removeFolder, undoMove as undoItemMove, type Caller } from "./lib/lifecycle";
 import {
   artifactBatchItemValidator,
   artifactBatchMoveItemValidator,
@@ -80,7 +80,7 @@ export const move = mutation({
     const { items, access } = readBatch(args.items);
     const caller = await getAuthenticatedAccess(ctx, args.apiKey, access);
     const attribution = await verifyThreadContext(args.attributionToken, caller.principal);
-    const reads: FolderDestinationReads = { taken: new Map() };
+    const reads = noReads();
     const moved: ArtifactBatchMoveResult["moved"] = [];
     const failed = await eachItem(ctx, caller, items, async (item) => {
       if (item.kind === "artifact") {
@@ -108,7 +108,7 @@ export const undoMove = mutation({
     const { items } = readBatch(args.items);
     const caller = await getAuthenticatedAccess(ctx);
     const movedTo = { folderId: args.folderId, isPrivate: args.folderId !== null && (await getVisibleArtifactFolderById(ctx, args.folderId, caller.user._id))?.visibility === "private" };
-    const reads: FolderDestinationReads = { taken: new Map() };
+    const reads = noReads();
     const moved: ArtifactBatchMoveResult["moved"] = [];
     const failed = await eachItem(ctx, caller, items, async (item) => {
       const back = await undoItemMove(ctx, caller, item, movedTo, reads);

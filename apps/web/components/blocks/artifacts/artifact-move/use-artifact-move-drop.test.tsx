@@ -239,7 +239,7 @@ describe("useArtifactMoveDrop", () => {
       batchMock.mockResolvedValueOnce({ moved, failed: [] });
       drop({ ...teamArtifact });
       await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
-      return toastSuccess.mock.lastCall?.[1] as { action?: { onClick: () => void } } | undefined;
+      return toastSuccess.mock.lastCall?.[1] as { action?: { onClick: () => void }; onDismiss: () => void; onAutoClose: () => void } | undefined;
     };
     const back = (id: string, unpinned = false) => ({ kind: "artifact", id, from: { taskId: null, folderId: "folder_9", visibility: "private" }, unpinned });
     const one = { kind: "artifact", id: "a1", from, unpinned: true };
@@ -282,7 +282,27 @@ describe("useArtifactMoveDrop", () => {
     await waitFor(() => expect(toastError).toHaveBeenLastCalledWith(errors.ARTIFACT_MOVED));
     expect(undoMock).not.toHaveBeenCalled();
 
-    // Nothing changed place, so there is nothing to undo.
-    expect((await move([stayed]))?.action).toBeUndefined();
+    // A sidebar pin dropped where its file already is: nothing moved, so nothing is said, and the last real move keeps its Undo.
+    const real = await move([one]);
+    toastSuccess.mockClear();
+    batchMock.mockResolvedValueOnce({ moved: [{ ...stayed, id: "a1" }], failed: [] });
+    const calls = batchMock.mock.calls.length;
+    drop({ ...teamArtifact });
+    await waitFor(() => expect(batchMock).toHaveBeenCalledTimes(calls + 1));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(toastSuccess).not.toHaveBeenCalled();
+    undoMock.mockResolvedValueOnce({ moved: [back("a1")], failed: [] });
+    real?.action?.onClick();
+    await waitFor(() => expect(undoMock).toHaveBeenLastCalledWith({ items: [sent], folderId: "folder_9" }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith("Move undone. The team sees it again"));
+
+    // A toast that closes forgets its own move only, so the newer one of the same file still undoes.
+    const closing = await move([one]);
+    const newest = await move([one]);
+    closing?.onDismiss();
+    closing?.onAutoClose();
+    undoMock.mockClear().mockResolvedValueOnce({ moved: [back("a1")], failed: [] });
+    newest?.action?.onClick();
+    await waitFor(() => expect(undoMock).toHaveBeenCalledWith({ items: [sent], folderId: "folder_9" }));
   });
 });

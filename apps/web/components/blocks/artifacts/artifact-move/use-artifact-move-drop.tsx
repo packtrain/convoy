@@ -102,7 +102,7 @@ export function useArtifactMoveDrops({ projectId, scope, onMoved }: { projectId:
           event.stopPropagation();
           event.dataTransfer.dropEffect = "move";
           setOver(key);
-          const next = { isPinned: dragIsPinned(event.dataTransfer), several: dragPrivateCounts(event.dataTransfer) };
+          const next = { isPinned: dragIsPinned(event.dataTransfer), several: dragPrivateCounts(event.dataTransfer, folder?.above) };
           // Dragover repeats while the pointer rests, so the same drag keeps its state.
           setDragged((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
         },

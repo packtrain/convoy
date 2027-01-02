@@ -30,6 +30,8 @@ export interface FolderDestination {
   /** What tells it from a folder of the same name beside it (lib/artifacts/naming.ts). */
   distinction?: string;
   isPrivate?: boolean;
+  /** The IDs of the folders above it, which can't go into it. For the note on a drag of several. */
+  above?: string[];
 }
 
 export const folderLabel = ({ folderName, distinction }: FolderDestination) => `"${folderName}"${distinction ? ` (${distinction})` : ""}`;
@@ -74,8 +76,8 @@ function showUndone({ moved, failed }: ArtifactBatchMoveResult, undone: Artifact
   else toast.success(title);
 }
 
-/** Per item, the last move made in this tab. An older toast's Undo leaves it out: back in the same place, the server can't tell. */
-const lastMove = new Map<string, object>();
+/** Per item, the last move in this tab whose toast is up. An older toast's Undo leaves the item out: back in the same place, the server can't tell. */
+const lastMove = new Map<string, symbol>();
 
 // The item left the place it was seen in, so the same request fails for every destination.
 const STALE: readonly string[] = [errors.ARTIFACT_MOVED, errors.ARTIFACT_FOLDER_MOVED];
@@ -93,10 +95,15 @@ export function useMoveToFolder(onMoved?: (ids: string[]) => void) {
     const items = moved
       .filter((item) => item.from.folderId !== folderId)
       .map(({ from, ...item }): ArtifactBatchUndoItem => ({ ...item, from: { folderId: from.folderId, visibility: from.visibility } }));
-    for (const { id } of moved) lastMove.set(id, moved);
     if (items.length === 0) return {};
+    const thisMove = Symbol();
+    for (const { id } of items) lastMove.set(id, thisMove);
+    const forget = () => {
+      for (const { id } of items) if (lastMove.get(id) === thisMove) lastMove.delete(id);
+    };
     const undo = async () => {
-      const [last, movedAgain] = [true, false].map((isLast) => items.filter(({ id }) => (lastMove.get(id) === moved) === isLast));
+      const [last, movedAgain] = [true, false].map((isLast) => items.filter(({ id }) => (lastMove.get(id) === thisMove) === isLast));
+      forget();
       const stale = movedAgain.map(({ kind, id }) => ({ kind, id, error: errors.ARTIFACT_MOVED }) as ArtifactBatchMoveResult["failed"][number]);
       try {
         const result = last.length > 0 ? await undoMove({ items: last, folderId }) : { moved: [], failed: [] };
@@ -105,7 +112,7 @@ export function useMoveToFolder(onMoved?: (ids: string[]) => void) {
         showConvexErrorToast(error, "Could not undo the move");
       }
     };
-    return { duration: UNDO_TOAST_MS, action: { label: "Undo", onClick: () => void undo() } };
+    return { duration: UNDO_TOAST_MS, action: { label: "Undo", onClick: () => void undo() }, onDismiss: forget, onAutoClose: forget };
   };
   return async (items: FolderMoveItem[], to: FolderDestination): Promise<boolean> => {
     const leaving = items.filter((item) => item.folderId !== to.folderId);
@@ -117,6 +124,8 @@ export function useMoveToFolder(onMoved?: (ids: string[]) => void) {
       const { moved, failed } = await move({ items: leaving.map(toBatchItem), taskId: null, folderId: to.folderId });
       onMoved?.(moved.map((item) => item.id));
       if (failed.length === 0) {
+        // A sidebar pin doesn't know its folder, so it can be dropped where it is.
+        if (moved.every((item) => item.from.folderId === to.folderId)) return true;
         toast.success(`${isOne ? `"${only.name}"` : countItems(moved)} moved to ${place}${visibilityNote(moved, to)}`, undoOptions(moved, to));
         return true;
       }

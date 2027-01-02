@@ -16,7 +16,7 @@ const RESOURCE_DRAG_ONLY_INTO_MIME_PREFIX = "application/x-convoy-resource-only-
 // The item's `isPinned`, so a private folder can say what the drop does to the pin.
 const RESOURCE_DRAG_PINNED_MIME = "application/x-convoy-resource-pinned";
 
-// Several of the project's own files and folders: how many files a private folder would make private, and how many of those are pinned.
+// Several of the project's own files and folders: how many files a private folder would make private, how many of those are pinned, and how many items it refuses.
 const RESOURCE_DRAG_SEVERAL_MIME_PREFIX = "application/x-convoy-resource-several-";
 
 const RESOURCE_KINDS = ["artifact", "attachment", "folder"] as const;
@@ -83,15 +83,16 @@ export function setResourceDragPayloads(dataTransfer: DataTransfer, payloads: Re
   const [onlyInto, ...others] = new Set(payloads.map((payload) => payload.onlyInto));
   if (onlyInto && others.length === 0) dataTransfer.setData(`${RESOURCE_DRAG_ONLY_INTO_MIME_PREFIX}${onlyInto}`, "");
   const turnPrivate = payloads.filter((payload) => payload.kind === "artifact" && !payload.isPrivate && payload.onlyInto !== "team");
-  dataTransfer.setData(`${RESOURCE_DRAG_SEVERAL_MIME_PREFIX}${turnPrivate.length}-${turnPrivate.filter((payload) => payload.isPinned).length}`, "");
+  dataTransfer.setData(`${RESOURCE_DRAG_SEVERAL_MIME_PREFIX}${turnPrivate.length}-${turnPrivate.filter((payload) => payload.isPinned).length}-${payloads.filter((payload) => payload.onlyInto === "team").length}`, "");
 }
 
-/** For a drag of several: how many files a private folder would make private, and how many of those are pinned. Null for a single item. */
-export function dragPrivateCounts(dataTransfer: DataTransfer): { files: number; pinned: number } | null {
+/** For a drag of several: how many files a private folder would make private, how many of those are pinned, and how many items stay: only team folders take them, or the folder is in them (`above`). Null for a single item. */
+export function dragPrivateCounts(dataTransfer: DataTransfer, above: string[] = []): { files: number; pinned: number; staying: number } | null {
   const marker = dataTransfer.types.find((type) => type.startsWith(RESOURCE_DRAG_SEVERAL_MIME_PREFIX));
   if (!marker) return null;
-  const [files, pinned] = marker.slice(RESOURCE_DRAG_SEVERAL_MIME_PREFIX.length).split("-").map(Number);
-  return { files, pinned };
+  const [files, pinned, staying] = marker.slice(RESOURCE_DRAG_SEVERAL_MIME_PREFIX.length).split("-").map(Number);
+  const around = above.filter((id) => dataTransfer.types.includes(`${RESOURCE_DRAG_FOLDER_ID_MIME_PREFIX}${id.toLowerCase()}`)).length;
+  return { files, pinned, staying: staying + around };
 }
 
 export function dragHasResourceForProject(

@@ -65,7 +65,11 @@ describe("resource drag payload", () => {
     const several = drag(...mixed);
     expect(readResourceDragPayloads(several)).toEqual(mixed);
     // Only what turns private counts: not what is private already, nor what can't go in.
-    expect(dragPrivateCounts(several)).toEqual({ files: 1, pinned: 1 });
+    expect(dragPrivateCounts(several)).toEqual({ files: 1, pinned: 1, staying: 2 });
+    // A folder doesn't go into one below it, which a search can show beside it.
+    const parent = { ...folder, resourceId: "folder_3", onlyInto: "private" as const };
+    expect(dragPrivateCounts(drag(mixed[0], mixed[2], parent), ["folder_9", "folder_3"])).toEqual({ files: 1, pinned: 1, staying: 2 });
+    expect(dragPrivateCounts(drag(mixed[0], parent), ["folder_9"])).toEqual({ files: 1, pinned: 1, staying: 0 });
     for (const into of [null, { id: "folder_2", kind: "private" }, { id: "folder_2", kind: "team" }] as const) expect(dragHasFolderItemForProject(several, "project_1", into)).toBe(true);
     expect(dragHasFolderItemForProject(several, "project_1", { id: "folder_1", kind: "team" })).toBe(false);
     expect(dragHasFolderItemForProject(drag(mixed[2], folder), "project_1", { id: "folder_2", kind: "private" })).toBe(false);

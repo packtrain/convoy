@@ -72,6 +72,16 @@ export async function listVisibleArtifactFolders(
 }
 
 type FolderReader = (folderId: Id<"artifactFolders">) => Promise<Doc<"artifactFolders"> | null>;
+export type FolderReads = Map<Id<"artifactFolders">, Promise<Doc<"artifactFolders"> | null>>;
+
+/** Reads each folder once. Whoever moves one in between puts its new row in `reads`. */
+export function cachedFolderReader(ctx: Ctx, reads: FolderReads): FolderReader {
+  return (folderId) => {
+    const known = reads.get(folderId) ?? ctx.db.get("artifactFolders", folderId);
+    reads.set(folderId, known);
+    return known;
+  };
+}
 
 /** The folder and the ones above it, from the root down: one read per level. */
 export async function listArtifactFolderPath(
@@ -109,12 +119,7 @@ export async function searchArtifactFolders(
       })
       .take(SEARCH_LIMIT_PER_VISIBILITY);
   const folders = (await Promise.all([matching("private"), matching("team")])).flat();
-  const reads = new Map(folders.map((folder) => [folder._id, Promise.resolve<Doc<"artifactFolders"> | null>(folder)]));
-  const read: FolderReader = (folderId) => {
-    const known = reads.get(folderId) ?? ctx.db.get("artifactFolders", folderId);
-    reads.set(folderId, known);
-    return known;
-  };
+  const read = cachedFolderReader(ctx, new Map(folders.map((folder) => [folder._id, Promise.resolve(folder)])));
   return Promise.all(folders.map(async (folder) => ({ folder, above: (await listArtifactFolderPath(ctx, folder, read)).slice(0, -1) })));
 }
 

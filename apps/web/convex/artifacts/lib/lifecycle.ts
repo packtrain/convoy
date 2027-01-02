@@ -9,6 +9,7 @@ import { errors as taskErrors } from "../../tasks/errors";
 import { getTaskById, patchTask, transferTaskResourceCount } from "../../tasks/lib/tasksRepo";
 import { errors } from "../errors";
 import {
+  cachedFolderReader,
   deleteArtifactFolder,
   getVisibleArtifactFolderById,
   listArtifactFolderPath,
@@ -16,6 +17,7 @@ import {
   listPrivateArtifactsOnlyIn,
   listTeamArtifactFolders,
   moveArtifactFolder,
+  type FolderReads,
 } from "./artifactFoldersRepo";
 import { addArtifactPin, getArtifactPin } from "./artifactPinsRepo";
 import { deleteArtifact, getVisibleArtifactById, moveArtifact, setArtifactFolder, setArtifactVisibility } from "./artifactsRepo";
@@ -122,15 +124,16 @@ export async function requireRoomForFolder(
   taken.set(place, count + 1);
 }
 
-/** What a batch reads once: the folders each visibility has in a place, and the last destination's way up, which no move into it changes. */
-export type FolderDestinationReads = { taken: Map<string, number>; path?: Doc<"artifactFolders">[] };
+/** What a batch reads once: how many folders each visibility has in a place, and the folders above the destinations. */
+export type FolderDestinationReads = { taken: Map<string, number>; folders: FolderReads };
+export const noReads = (): FolderDestinationReads => ({ taken: new Map(), folders: new Map() });
 
 export async function moveFolderTo(
   ctx: MutationCtx,
   { user, principal }: Caller,
   folderId: Id<"artifactFolders">,
   to: { parentId: Id<"artifactFolders"> | null; expectedParentId?: Id<"artifactFolders"> | null },
-  reads: FolderDestinationReads = { taken: new Map() }
+  reads = noReads()
 ): Promise<ArtifactMoved> {
   const { folder } = await requireWritableArtifactFolderAs(ctx, principal, folderId);
   const from = { taskId: null, folderId: folder.parentId ?? null, visibility: folder.visibility };
@@ -138,11 +141,11 @@ export async function moveFolderTo(
   if (from.folderId === to.parentId) return { from, unpinned: false };
   const parent = to.parentId ? await requireArtifactFolderIn(ctx, folder.projectId, to.parentId, user._id) : null;
   if (parent) ensure(parent.visibility).eq(folder.visibility, errors.ARTIFACT_FOLDER_VISIBILITY);
-  if (!parent) reads.path = [];
-  else if (reads.path?.at(-1)?._id !== parent._id) reads.path = await listArtifactFolderPath(ctx, parent);
-  ensure(reads.path?.some((above) => above._id === folder._id)).isFalse(errors.ARTIFACT_FOLDER_INTO_ITSELF);
+  const path = parent ? await listArtifactFolderPath(ctx, parent, cachedFolderReader(ctx, reads.folders)) : [];
+  ensure(path.some((above) => above._id === folder._id)).isFalse(errors.ARTIFACT_FOLDER_INTO_ITSELF);
   await requireRoomForFolder(ctx, { projectId: folder.projectId, parentId: parent?._id, visibility: folder.visibility, userId: user._id }, reads.taken);
   await moveArtifactFolder(ctx, folder._id, parent?._id, user._id);
+  reads.folders.set(folder._id, Promise.resolve({ ...folder, parentId: parent?._id }));
   return { from, unpinned: false };
 }
 

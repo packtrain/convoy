@@ -234,6 +234,19 @@
   background-color: color-mix(in oklab, var(--danger-callout) 88%, black);
 }
 
+/* A toast would cover the selection toolbar (components/custom/selection-toolbar.tsx) while there is still something selected to act on. */
+@media (width < 68rem) {
+  body:has([data-slot="selection-toolbar"]) [data-sonner-toaster][data-y-position="bottom"] {
+    bottom: 5.5rem;
+  }
+}
+
+@media (width < 48rem) {
+  body:has([data-slot="selection-toolbar"]) [data-sonner-toaster][data-y-position="bottom"] {
+    bottom: calc(var(--mobile-nav-clearance) + 4.25rem);
+  }
+}
+
 /* Printing a thread (OS-1748) or an artifact's Download as PDF.
    `[data-print-clone]` is the copy of the transcript or doc appended to <body>
    for the print: in place, the shell's fixed-height scrollers clip it to one page.

@@ -36,7 +36,9 @@ type Modifiers = Pick<MouseEvent, "metaKey" | "ctrlKey" | "shiftKey">;
 /** An item's part in the selection; null for viewers, who can't select. */
 export interface ItemSelect {
   isSelected: boolean;
-  /** Something is selected, so every item shows its checkbox. */
+  /** What a drag of this item, or Move and Delete in its menu, acts on: the whole selection if it is in it, else itself. */
+  count: number;
+  /** Something is selected, so a tap on touch selects. */
   isSelecting: boolean;
   /** As on the task table: Cmd or Ctrl toggles, Shift selects the range from the first one. */
   select: (event: Modifiers) => void;
@@ -119,7 +121,7 @@ export function useArtifactSelection({ itemIds, isLoading, scope, enabled, onDel
     clear,
     deselect: (ids: string[]) => setSelectedIds(new Set([...current.current].filter((id) => !ids.includes(id)))),
     forItem: (id: string): ItemSelect | null =>
-      enabled ? { isSelected: selectedIds.has(id), isSelecting, select: (event) => handleSelectRow(event, id) } : null,
+      enabled ? { isSelected: selectedIds.has(id), count: selectedIds.has(id) ? selectedIds.size : 1, isSelecting, select: (event) => handleSelectRow(event, id) } : null,
   };
 }
 
@@ -138,10 +140,10 @@ export function selectLinkProps(select: ItemSelect | null) {
   };
 }
 
-// The checkbox takes the icon's place on hover and focus, and everywhere while something is selected. Touch has no hover, so there it waits for a selection.
+// The checkbox takes the icon's place on hover and focus, and on what is selected. The rest keep their icon: it tells folders from files, and by color (docs/specs/project-artifacts.md#selecting-several).
 /** For the icon the checkbox covers. */
 export const iconUnderCheckbox = (select: ItemSelect | null) =>
-  select && (select.isSelecting ? "opacity-0" : "group-hover:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-0");
+  select && (select.isSelected ? "opacity-0" : "group-hover:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-0 group-has-[[role=checkbox]:focus-visible]:opacity-0");
 
 export function ItemCheckbox({ select, label, className }: { select: ItemSelect | null; label: string; className: string }) {
   if (!select) return null;
@@ -150,7 +152,14 @@ export function ItemCheckbox({ select, label, className }: { select: ItemSelect 
       checked={select.isSelected}
       aria-label={`Select ${label}`}
       onClick={(event) => select.select(event.shiftKey ? event : TOGGLE)}
-      className={cn("absolute bg-background", !select.isSelecting && "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:hidden", className)}
+      className={cn(
+        // The hit area ends before the name. At the default border's contrast the folder would seem to have lost its icon.
+        "absolute border-muted-foreground bg-background after:-right-1.5",
+        !select.isSelected && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100",
+        // Touch has no hover, so there it waits for a selection; then a tap on the icon still reaches it.
+        !select.isSelecting && "[@media(hover:none)]:hidden",
+        className
+      )}
     />
   );
 }
@@ -160,6 +169,10 @@ export const SELECTED_ITEM = {
   list: "bg-accent hover:bg-accent after:absolute after:inset-y-0 after:left-0 after:w-0.5 after:bg-info",
   grid: "bg-accent/40 hover:bg-accent/40 border-info",
 } as const;
+
+/** In the menu of a selected item, as a drag of it does, they take the whole selection: the toolbar is far away by Tab. */
+export const moveLabel = (select: ItemSelect | null) => (select && select.count > 1 ? `Move ${select.count} selected to…` : "Move to…");
+export const deleteLabel = (select: ItemSelect | null) => (select && select.count > 1 ? `Delete ${select.count} selected…` : "Delete…");
 
 /** In the item's menu: how touch starts a selection. */
 export function SelectMenuItem({ select }: { select: ItemSelect | null }) {
@@ -183,25 +196,25 @@ export function setSelectionDragImage(event: DragEvent, count: number) {
   setTimeout(() => badge.remove());
 }
 
+export const BATCH_LIMIT = `Up to ${ARTIFACT_BATCH_MAX} at a time`;
+
 /** A portal, so a focused item counts as left only when it does, not when focus goes to the toolbar. */
 export function ArtifactSelectionToolbar({ count, onMove, onDelete, onClear }: { count: number; onMove: () => void; onDelete: () => void; onClear: () => void }) {
   const isTooMany = count > ARTIFACT_BATCH_MAX;
-  const limit = `Up to ${ARTIFACT_BATCH_MAX} at a time`;
+  // Not `disabled`: the keyboard could not reach why they are off. A click says it in a toast.
+  const moveButton = (
+    <Button variant="ghost" size="sm" className="h-8 gap-1.5 px-2 text-muted-foreground hover:bg-muted rounded-full aria-disabled:opacity-50" aria-disabled={isTooMany || undefined} onClick={onMove}>
+      <FolderInput className="size-4" /> Move to…
+    </Button>
+  );
   return createPortal(
     <SelectionToolbar label={`${count} selected`} onClear={onClear} className="max-md:bottom-[calc(var(--mobile-nav-clearance)+0.5rem)]">
-      <TooltipExt content={isTooMany ? limit : "Move selected"}>
-        <span>
-          <Button variant="ghost" size="sm" className="h-8 gap-1.5 px-2 text-muted-foreground hover:bg-muted rounded-full" disabled={isTooMany} onClick={onMove}>
-            <FolderInput className="size-4" /> Move to…
-          </Button>
-        </span>
-      </TooltipExt>
-      <TooltipExt content={isTooMany ? limit : "Delete selected"}>
-        <span>
-          <Button variant="ghost" size="sm" className="h-8 w-8 p-0 hover:bg-destructive/10 rounded-full" disabled={isTooMany} onClick={onDelete} aria-label="Delete selected">
-            <Trash2 className="size-4 text-destructive" />
-          </Button>
-        </span>
+      {/* Its text says what it does, so a tooltip only says why it is off. */}
+      {isTooMany ? <TooltipExt content={BATCH_LIMIT}>{moveButton}</TooltipExt> : moveButton}
+      <TooltipExt content={isTooMany ? BATCH_LIMIT : "Delete selected"}>
+        <Button variant="ghost" size="sm" className="h-8 w-8 p-0 hover:bg-destructive/10 rounded-full aria-disabled:opacity-50" aria-disabled={isTooMany || undefined} onClick={onDelete} aria-label="Delete selected">
+          <Trash2 className="size-4 text-destructive" />
+        </Button>
       </TooltipExt>
     </SelectionToolbar>,
     document.body
