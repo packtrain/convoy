@@ -42,5 +42,13 @@ function LoadSection({ environmentId, projectId }: Props) {
   return <LoadDetails load={useLoad(environmentId, projectId)} />;
 }
 
+/** A profile card's Load section while its machine is up, even when the profile's worker is down. */
+function loadSection(
+  { environmentId, environment }: { environmentId?: Id<"environments">; environment?: { isOnline?: boolean } },
+  projectId: Id<"projects"> | undefined,
+) {
+  return environmentId && environment?.isOnline ? <LoadSection environmentId={environmentId} projectId={projectId} /> : undefined;
+}
+
 /** An online environment's load: a button with a popover, or a section of an open card. Spec: docs/specs/cli-environment-load.md#load-popover */
-export const EnvironmentLoad = { Button: LoadButton, Section: LoadSection };
+export const EnvironmentLoad = { Button: LoadButton, section: loadSection };

@@ -22,6 +22,7 @@ import {
   readSectionCollapsed,
 } from "@/lib/threads/section-collapsed";
 import { cn } from "@/lib/utils";
+import { EnvironmentLoad } from "@/components/blocks/cli/environment-load";
 import { DeleteProfileDialog } from "@/components/blocks/cli/profiles/delete-profile-dialog";
 import { ProfileKeyBadge, toProfileDetails } from "@/components/blocks/cli/profiles/profile-details";
 import { AgentAvatar, AgentListItem, type AgentListItemData } from "@/components/blocks/project/agent-list-item";
@@ -112,6 +113,7 @@ export function ThreadConnectedClisSection({
                     hideAvatar
                     onClick={toggle}
                     profileDetails={agentProfile ? toProfileDetails(agentProfile) : undefined}
+                    load={agentProfile && EnvironmentLoad.section(agentProfile, projectId)}
                   />
                 )}
               </WorktreeList>

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn, getInitials } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -94,6 +95,8 @@ interface AgentListItemProps {
   onClick: () => void;
   /** When provided, hovering the row shows the shared CLI profile hover card. */
   profileDetails?: ProfileDetailsData;
+  /** The Load section of that card, read once the card opens. */
+  load?: ReactNode;
   /**
    * The caller renders `AgentAvatar` itself as a toggle beside the row
    * (OS-2036): the row drops the avatar, tightens its left padding to sit
@@ -102,7 +105,7 @@ interface AgentListItemProps {
   hideAvatar?: boolean;
 }
 
-export function AgentListItem({ agent, onClick, profileDetails, hideAvatar = false }: AgentListItemProps) {
+export function AgentListItem({ agent, onClick, profileDetails, load, hideAvatar = false }: AgentListItemProps) {
   const firstPath = agent.paths[0];
   const repoDisplay = firstPath ? truncateRepoPath(firstPath.path) : "No paths";
   const gitRemote = firstPath ? extractGitRemote(firstPath.gitRemoteUrl) : null;
@@ -164,7 +167,7 @@ export function AgentListItem({ agent, onClick, profileDetails, hideAvatar = fal
   }
 
   return (
-    <ProfileHoverCard profile={profileDetails} triggerAsChild>
+    <ProfileHoverCard profile={profileDetails} load={load} triggerAsChild>
       {row}
     </ProfileHoverCard>
   );

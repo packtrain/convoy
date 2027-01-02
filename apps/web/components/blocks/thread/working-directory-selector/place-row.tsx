@@ -12,15 +12,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { Id } from "@/convex/_generated/dataModel";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { cn } from "@/lib/utils";
-import type { Place, WorkingDirectorySelectorProfile } from "./places";
+import type { Place } from "./places";
 
 /** Names past this many characters get a wider menu and a fixed machine column. */
 export const LONG_NAME = 30;
-
-/** The card's Load section while the machine is up, even when this profile's worker is down. */
-export function loadSection({ environmentId, environment }: WorkingDirectorySelectorProfile, projectId: Id<"projects"> | undefined) {
-  return environmentId && environment?.isOnline ? <EnvironmentLoad.Section environmentId={environmentId} projectId={projectId} /> : undefined;
-}
 
 type PlaceRowProps = {
   place: Place;
@@ -62,7 +57,7 @@ export function PlaceRow(props: PlaceRowProps) {
     "data-checked": selected || undefined,
     "aria-describedby": load ? loadId : undefined,
   };
-  const card = { profile: toProfileDetails(profile, selected ? place.entry.id : undefined), load: loadSection(profile, projectId), triggerAsChild: true };
+  const card = { profile: toProfileDetails(profile, selected ? place.entry.id : undefined), load: EnvironmentLoad.section(profile, projectId), triggerAsChild: true };
   const dot = <EnvironmentDot isOnline={profile.isOnline} level={profile.environment?.loadLevel} />;
   if (place.repoCount) {
     return (

@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -12,10 +13,12 @@ const useQueryMock = vi.fn();
 const useCliProfilesMock = vi.fn();
 const toastSuccessMock = vi.fn();
 const removeProfileMock = vi.fn();
+const convex = vi.hoisted(() => ({ query: vi.fn() }));
 
 vi.mock("convex/react", () => ({
   useQuery: (...args: unknown[]) => useQueryMock(...args),
   useMutation: () => removeProfileMock,
+  useConvex: () => convex,
 }));
 
 vi.mock("sonner", () => ({
@@ -32,14 +35,19 @@ vi.mock("@/components/blocks/project/agent-list-item", () => ({
     agent,
     onClick,
     profileDetails,
+    load,
   }: {
     agent: { name: string };
     onClick: () => void;
     profileDetails?: { name: string };
+    load?: ReactNode;
   }) => (
-    <button type="button" onClick={onClick} data-profile-details={profileDetails?.name}>
-      {agent.name}
-    </button>
+    <>
+      <button type="button" onClick={onClick} data-profile-details={profileDetails?.name}>
+        {agent.name}
+      </button>
+      {load && <div role="group" aria-label={`Load of ${agent.name}`}>{load}</div>}
+    </>
   ),
 }));
 
@@ -118,6 +126,29 @@ describe("ThreadConnectedClisSection", () => {
     expect(screen.queryByText("Offline")).toBeNull();
     expect(rows[0].compareDocumentPosition(rows[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(rows[0].getAttribute("data-profile-details")).toBe("Online profile");
+  });
+
+  // Closest is the list above, whose profiles have no environment.
+  test("a CLI on an online environment gets its load for the hover card; others get none", async () => {
+    convex.query.mockResolvedValue({ level: "busy", running: 3, queued: 0, projects: [] });
+    useCliProfilesMock.mockReturnValue({
+      profiles: [
+        profile({ _id: "p_env", isOnline: true, environmentId: "env_1", environment: { name: "Studio", isOnline: true } }),
+        profile({ _id: "p_down", isOnline: true, environmentId: "env_2", environment: { name: "Attic", isOnline: false } }),
+        profile({ _id: "p_plain", isOnline: true }),
+      ],
+    });
+    useQueryMock.mockImplementation(sessionsOr([
+      session({ profileId: "p_env", name: "Studio CLI" }),
+      session({ profileId: "p_down", name: "Attic CLI" }),
+      session({ profileId: "p_plain", name: "Plain CLI" }),
+    ]));
+
+    renderSection();
+
+    expect(await screen.findByText("3 running")).toBeDefined();
+    expect(screen.getAllByRole("group", { name: /^Load of/ }).map((group) => group.getAttribute("aria-label"))).toEqual(["Load of Studio CLI"]);
+    expect(convex.query).toHaveBeenCalledExactlyOnceWith(expect.anything(), { environmentId: "env_1", projectId: "project_1" });
   });
 
   // Closest is the list above, where each session has its own profile.

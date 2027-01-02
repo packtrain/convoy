@@ -22,10 +22,10 @@ import type { UserSettingsSectionId } from "@/components/blocks/user/settings";
 import { defaultPathId, isBareFolder, needsRepository } from "@/lib/threads/draft-flow";
 import { cn } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
-import { EnvironmentDot, useRunningThreads } from "@/components/blocks/cli/environment-load";
+import { EnvironmentDot, EnvironmentLoad, useRunningThreads } from "@/components/blocks/cli/environment-load";
 import { SetupRow, useEnvironmentSetup, useManagedSend, type ManagedSend } from "@/components/blocks/cli/environment-setup";
 import { fullMachineName, listPlaces, matchesSearch, pathName, type Place, type SetupPlace, type WorkingDirectorySelectorProfile } from "./places";
-import { loadSection, LONG_NAME, PlaceRow } from "./place-row";
+import { LONG_NAME, PlaceRow } from "./place-row";
 
 // Settings reaches the composer through its own sections, so a static import would be a cycle.
 const UserSettingsDialog = dynamic(() => import("@/components/blocks/user/settings").then((settings) => settings.UserSettingsDialog), { ssr: false });
@@ -237,7 +237,7 @@ export function WorkingDirectorySelector({
         }}
       >
         {currentProfile ? (
-          <ProfileHoverCard profile={toProfileDetails(currentProfile, pathId)} load={loadSection(currentProfile, projectId)} disabled={open || cardSuppressed || setup.dialogOpen || managed.trigger !== null} triggerAsChild>
+          <ProfileHoverCard profile={toProfileDetails(currentProfile, pathId)} load={EnvironmentLoad.section(currentProfile, projectId)} disabled={open || cardSuppressed || setup.dialogOpen || managed.trigger !== null} triggerAsChild>
             {selectorTrigger}
           </ProfileHoverCard>
         ) : (

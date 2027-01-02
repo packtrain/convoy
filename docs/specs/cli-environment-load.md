@@ -13,7 +13,7 @@ the member sends it. Queueing under pressure is OS-3290.
 | Place | Shows |
 |---|---|
 | Composer's working-directory menu, every row | A status dot, and "Overloaded" in red. The load and running count are the row's accessible description, not visible text |
-| Hover card of a set-up environment there | The dot, and a Load section with the raw numbers |
+| Hover card of a set-up environment there, and of its row under Connected CLIs in the thread sidebar | The dot, and a Load section with the raw numbers while the environment is online |
 | Settings → Environments, Organization settings → Environments, Project settings → Environments | A dot and a button that opens the Load popover: "3 running", "Busy · 3 running" in the warning color, "Overloaded · 3 running" in the destructive color, or "Not measured · 3 running". On a phone the button has its own line |
 | Composer, above the input | A warning while the selected environment is overloaded |
 | `convoy environment list` | Level, running and queued threads, CPU, memory |
