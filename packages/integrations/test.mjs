@@ -17,7 +17,6 @@ import {
   readDelivery,
   readsOutsiders,
   execute,
-  idInLink,
   gatewayOperation,
   gatewayService,
   gatewayServices,
@@ -25,6 +24,7 @@ import {
   referenceFixture,
   registry,
   toolEffect,
+  toCatalogEvent,
 } from "./index.ts";
 
 /** The tools around each setting's own words, from Composio's catalog of 1 January 2027: [slug, required inputs, description where it counts]. */
@@ -592,24 +592,23 @@ test("a service's events come from the catalog alone, also for a service that Co
   // Customers write issues and comments in Jira, and anyone with the link fills in a form of the others.
   for (const service of ["jira", "airtable", "asana", "clickup", "monday"]) assert.equal(readsOutsiders(service), true, service);
 
-  assert.deepEqual(checkSettings("zorb", events[0], { orb_id: " o1 ", loud: "true", limit: "7", colour: "" }), { settings: { limit: 7, loud: true, orb_id: "o1" } });
+  assert.deepEqual(checkSettings(events[0], { orb_id: " o1 ", loud: "true", limit: "7", colour: "" }), { settings: { limit: 7, loud: true, orb_id: "o1" } });
   for (const [given, problem] of [[{}, "Orb is required"], [{ orb_id: "1", nope: 1 }, 'no setting "nope"'], [{ orb_id: "1", limit: "1.5" }, "whole number"], [{ orb_id: "1", colour: "pink" }, "red, blue"], [{ orb_id: "1", loud: "loud" }, "true or false"], [{ orb_id: "1", limit: [] }, "one value"], [{ orb_id: ["1"] }, "one value"], [{ orb_id: "1", limit: "9007199254740993" }, "whole number"]])
-    assert.ok(checkSettings("zorb", events[0], given).problem.includes(problem), problem);
+    assert.ok(checkSettings(events[0], given).problem.includes(problem), problem);
 
   // Several values, in one order, so two automations with the same ones share the event. The CLI sends them as one text.
   const marked = events.at(-1);
   assert.deepEqual(marked.settings.map(({ name, kind, many, options, default: preset }) => [name, kind, many, options, preset]), [["hunters", "choice", true, ["me", "my_team"], null], ["parts", "text", true, [], "Rim, Core"]]);
-  assert.deepEqual(checkSettings("zorb", marked, { hunters: ["my_team", "me", "me"], parts: " Rim,, Core " }), { settings: { hunters: ["me", "my_team"], parts: ["Core", "Rim"] } });
-  assert.deepEqual(checkSettings("zorb", marked, { hunters: "me", parts: [] }), { settings: { hunters: ["me"] } });
+  assert.deepEqual(checkSettings(marked, { hunters: ["my_team", "me", "me"], parts: " Rim,, Core " }), { settings: { hunters: ["me", "my_team"], parts: ["Core", "Rim"] } });
+  assert.deepEqual(checkSettings(marked, { hunters: "me", parts: [] }), { settings: { hunters: ["me"] } });
   for (const [given, problem] of [[{ hunters: [" "] }, "Hunters is required"], [{ hunters: ["you"] }, "me, my_team"], [{ hunters: ["me", 1] }, "texts"], [{ hunters: "me", parts: ["x".repeat(300), "y".repeat(300)] }, "500 characters"]])
-    assert.ok(checkSettings("zorb", marked, given).problem?.includes(problem), problem);
+    assert.ok(checkSettings(marked, given).problem?.includes(problem), problem);
 
-  // A link counts as the ID in it. Without a clear one the person has to give it.
-  const link = "https://trello.com/b/TsEwXyZa/plan";
-  const board = (name) => ({ settings: [{ ...events[0].settings[0], name, label: "Board" }] });
-  assert.deepEqual(checkSettings("trello", board("board_id"), { board_id: link }), { settings: { board_id: "TsEwXyZa" } });
-  assert.equal(checkSettings("zorb", board("board_id"), { board_id: link }).problem, "Board needs its ID. This link doesn’t show clearly which one that is.");
-  assert.deepEqual(checkSettings("trello", board("board_uri"), { board_uri: link }), { settings: { board_uri: link } });
+  // A link isn't an ID, and would be saved as one. Some services take links too, which the name or the catalog's examples say.
+  const link = "https://zorb.test/b/TsEwXyZa/plan";
+  const saved = (name, given, examples) => checkSettings(toCatalogEvent({ slug: "ZORB_X", name: "X", version: "1", config: { properties: { [name]: { type: "string", title: "Board Id", examples } } } }, { slug: "zorb", name: "Zorb" }), { [name]: given });
+  for (const given of [link, ` ${link.toUpperCase()}`]) assert.equal(saved("board_id", given, ["TsEwXyZa"]).problem, "Board needs its ID, not a link");
+  for (const [name, given, examples] of [["board_id", "TsEwXyZa"], ["board_id", "web:https"], ["board_id", link, ["TsEwXyZa", link]], ["board_uri", link], ["board", link]]) assert.deepEqual(saved(name, given, examples), { settings: { [name]: given } }, name);
 
   // The extras only add to what the catalog says. "Team" is what a person calls it.
   const { events: linear } = await composio("demo_acme_1", composioFixture).events({ slug: "linear", name: "Linear" });
@@ -1007,61 +1006,6 @@ test("Convoy uses the account's webhook as it is, and refuses one in another for
   assert.deepEqual(seen, ["GET", "POST", "GET"]);
   for (const changed of [{ version: "V2" }, { enabled_events: ["composio.trigger.disabled"] }]) await assert.rejects(answer([{ ...theirs, ...changed }]).webhookSecret("https://convoy.test/a"), { reason: "gone" });
   assert.ok(calls.every(([method]) => method === "GET"));
-});
-
-// Closest: the settings in "a service's events…", which has one link. These are the shapes of real ones.
-test("a link gives an ID only where it has the known form of the service's links to that thing", () => {
-  const file = "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms";
-  const channel = "19%3A18447588c5144340862622317c9d8187%40thread.tacv2";
-  // Each link is read for every ID setting of its service. What isn't named here has to be asked for.
-  for (const [service, link, ids = {}] of [
-    ["trello", "https://trello.com/b/TH6F0pTM/my-board", { board: "TH6F0pTM" }],
-    ["trello", "https://trello.com/b/TsEwXyZa", { board: "TsEwXyZa" }],
-    ["trello", "https://trello.com/c/XyZ12345/12-card-title"],
-    ["trello", "https://trello.com/boards"],
-    ["monday", "https://acme.monday.com/boards/5031079519/views/12345", { board: "5031079519" }],
-    ["monday", "https://trello.com/b/TsEwXyZa/plan"],
-    ["jira", "https://acme.atlassian.net/jira/software/c/projects/ENG/boards/711?assignee=1234", { board: "711" }],
-    ["jira", "https://acme.atlassian.net/browse/ENG-1234"],
-    ["asana", "https://app.asana.com/1/1200000000000001/project/1213430481840948/list/1213430481840950", { project: "1213430481840948" }],
-    ["asana", "https://app.asana.com/0/1213430481840948/1213430481840999"],
-    ["googlesheets", `https://docs.google.com/spreadsheets/d/${file}/edit?gid=0#gid=0`, { spreadsheet: file }],
-    ["googlesuper", `https://docs.google.com/spreadsheets/u/1/d/${file}/edit`, { spreadsheet: file }],
-    ["googleslides", `https://docs.google.com/presentation/d/${file}/edit`, { presentation: file }],
-    ["googledocs", `https://docs.google.com/document/d/${file}`, { document: file }],
-    ["googledocs", `https://docs.google.com/document/d/e/2PACX-${file}/pub`],
-    ["googledrive", `https://drive.google.com/drive/u/0/folders/abc-${file}?usp=sharing`, { folder: `abc-${file}` }],
-    ["googlesuper", `https://drive.google.com/file/d/${file}/view`, { file }],
-    ["googledrive", `https://drive.google.com/open?id=${file}`],
-    ["box", "https://app.box.com/file/209048910230", { file: "209048910230" }],
-    ["box", "https://acme.app.box.com/folder/163551234567", { folder: "163551234567" }],
-    ["clickup", "https://app.clickup.com/9012345678/v/li/901234567890", { list: "901234567890" }],
-    ["clickup", "https://app.clickup.com/9012345678/v/l/8cabcde-1234"],
-    ["confluence", "https://acme.atlassian.net/wiki/spaces/ENG/pages/123456789/Runbook+2026", { page: "123456789" }],
-    ["youtube", "https://www.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw", { channel: "UC_x5XG1OV2P6uZZ5FSM9Ttw" }],
-    ["youtube", "https://www.youtube.com/@GoogleDevelopers"],
-    ["youtube", "https://www.youtube.com/playlist?list=PLOU2XLYxmsIJ5Bl3HmuxKY5WE555cu9Uc", { playlist: "PLOU2XLYxmsIJ5Bl3HmuxKY5WE555cu9Uc" }],
-    // Their forms aren't known well enough, or say another thing's ID too.
-    ["airtable", "https://airtable.com/appZueQaLuTv7fSXjJx/tblCQdEDrzVc5QEQKf/viw123456789abcd"],
-    ["discord", "https://discord.com/channels/123456789012345678"],
-    ["microsoft_teams", `https://teams.microsoft.com/l/team/${channel}/conversations?groupId=e4642355-7ad2-4e70-bf86-c6a68891b6bb`],
-    ["microsoft_teams", `https://teams.microsoft.com/l/channel/${channel}/General?groupId=e4642355-7ad2-4e70-bf86-c6a68891b6bb`],
-    ["todoist", "https://app.todoist.com/app/project/roadmap-2027-6Jf8VQXxpwv56VQ7"],
-    ["typeform", "https://form.typeform.com/to/x2DfMTz9"],
-    ["zoom", "https://us02web.zoom.us/j/81234567890?pwd=abc"],
-    // The right words on another host, or around them.
-    ["trello", "https://trello.com.zorb.test/b/TsEwXyZa/plan"],
-    ["trello", "https://zorb.test/trello.com/b/TsEwXyZa/plan"],
-    ["trello", "https://trello.com/b/TsEwXyZa9/plan"],
-    ["box", "https://app.box.com/s/abc/file/209048910230"],
-  ])
-    for (const { setting } of realLists.filter((item) => item.service === service && !item.setting.endsWith("uri"))) {
-      const noun = setting.replace(/_?(id|gid)$/i, "").split("_").at(-1);
-      assert.equal(idInLink(service, setting, link), ids[noun] ?? null, `${service}.${setting} in ${link}`);
-    }
-  assert.equal(idInLink("zorb", "board_id", "https://zorb.test/boards/1234"), null);
-  assert.equal(idInLink("trello", "board_id", " https://trello.com/b/TsEwXyZa/100% "), "TsEwXyZa");
-  for (const [name, text] of [["board_id", "TsEwXyZa"], ["board_id", "trello.com/b/TsEwXyZa"], ["board", "https://trello.com/b/TsEwXyZa"], ["board_uri", "https://trello.com/b/TsEwXyZa"]]) assert.equal(idInLink("trello", name, text), undefined, name);
 });
 
 // Closest: "a setting that takes an ID gets the service's own tool…", which finds the tool and not what depends on it.

@@ -1,4 +1,4 @@
-import { eventItem, GatewayError, idInLink, parentsOf, readData, readsOutsiders, type CatalogEvent, type GatewayFailure } from "@convoy/integrations";
+import { eventItem, GatewayError, linkProblem, parentsOf, readData, readsOutsiders, type CatalogEvent, type GatewayFailure } from "@convoy/integrations";
 import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -196,13 +196,10 @@ const values = v.record(v.string(), settingValue);
 export const choices = action({
   args: { ...asker, setting: v.string(), event: v.optional(v.string()), settings: v.optional(values) },
   returns: options,
-  handler: async (ctx, { settings: given = {}, event, ...args }): Promise<Infer<typeof options>> => {
-    // As long as a setting's own text can be.
-    ensure(Object.values(given).every((value) => String(value).length <= 500)).isTrue(errors.event);
+  handler: async (ctx, { settings = {}, event, ...args }): Promise<Infer<typeof options>> => {
+    // As long as a setting's own text can be, and no link for the ID of a board.
+    ensure(Object.entries(settings).every(([name, value]) => String(value).length <= 500 && !linkProblem({ name, label: name }, String(value)))).isTrue(errors.event);
     const { provider, granted, listTool, key, binding } = await ctx.runQuery(internal.integrations.events.opened, { ...args, event });
-    const linked = Object.entries(given).map(([name, value]) => [name, value, typeof value === "string" ? idInLink(provider, name, value) : undefined] as const);
-    ensure(linked.every(([, , id]) => id !== null)).isTrue(errors.event);
-    const settings = Object.fromEntries(linked.map(([name, value, id]) => [name, id ?? value]));
     const found = granted ?? (await withComposio(ctx, key, async (client) => ensure(await (listTool ? client.listWith(provider, listTool, binding, args.setting, settings) : client.choices(provider, args.setting, binding))).notNull(errors.event)));
     return ctx.runMutation(internal.integrations.events.saveChoices, { ...args, ...(listTool && { key: choicesKey({ name: args.setting, listTool }, settings) }), options: found });
   },

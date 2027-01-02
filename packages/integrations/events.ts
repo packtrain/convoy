@@ -21,6 +21,8 @@ export type EventSetting = {
   listed: boolean;
   /** Its values can probably be read too, with a tool found by its name. Otherwise its ID is typed. */
   listTool?: SettingList;
+  /** The service takes a link for its ID too, as one of its examples says. */
+  takesLink?: true;
 };
 
 /**
@@ -91,7 +93,7 @@ function toSetting(service: string, name: string, given: Fields, required: boole
   const preset = Array.isArray(given.default) ? given.default.join(", ") : ["string", "number", "boolean"].includes(typeof given.default) ? String(given.default) : null;
   // Nobody who picks a board calls it a board ID.
   const label = toLabel(optional(given.title) || name);
-  return { name, label: choice?.label ?? (isIdName(name) ? label.replace(/ (ID|GID|URI)$/i, "") : label), description: toHelp(optional(given.description) ?? ""), required, kind, ...(isMany && { many: true as const }), options, default: preset || null, listed: choice !== null };
+  return { name, label: choice?.label ?? (isIdName(name) ? label.replace(/ (ID|GID|URI)$/i, "") : label), description: toHelp(optional(given.description) ?? ""), required, kind, ...(isMany && { many: true as const }), options, default: preset || null, listed: choice !== null, ...(Array.isArray(given.examples) && given.examples.some(isLink) && { takesLink: true as const }) };
 }
 
 const secret = /((api|developer|access|private)_?key|secret|password|token)/i;
@@ -142,20 +144,10 @@ export const idWords = new Set(["id", "gid", "uri"]);
 export const nounOf = (name: string) => keyWords(name).filter((word) => !idWords.has(word));
 /** Whether a setting takes an ID, by its name. */
 export const isIdName = (name: string) => keyWords(name).some((word) => idWords.has(word)) && nounOf(name).length > 0;
-/** Whether a setting takes a link to the thing for its ID. One that takes a URI takes the link as it is. */
-const isLinkable = (name: string) => isIdName(name) && !keyWords(name).includes("uri");
-const linkForm = (service: string, name: string) => (isLinkable(name) ? own(extrasOf(service).links, nounOf(name).at(-1)!) : null);
-export const takesLink = (service: string, name: string) => !!linkForm(service, name);
-/**
- * The ID that a link has for a setting, where the link has the known form (docs/specs/connectors.md#links). Null for any other link, as its ID can be
- * another thing's. Undefined when the text is no link, or the setting takes none.
- */
-export function idInLink(service: string, name: string, text: string): string | null | undefined {
-  const link = text.trim();
-  if (!isLinkable(name) || !/^https?:\/\//i.test(link) || !URL.canParse(link)) return undefined;
-  const { hostname, pathname, search } = new URL(link);
-  return linkForm(service, name)?.exec(hostname + pathname + search)?.[1] ?? null;
-}
+const isLink = (value: unknown) => /^https?:\/\//i.test(String(value).trim());
+/** Says that a link isn't an ID: saved as one, the event would never come. Null for any other text, and where the service takes links too. */
+export const linkProblem = ({ name, label, takesLink }: Pick<EventSetting, "name" | "label" | "takesLink">, text: string) =>
+  isLink(text) && isIdName(name) && !takesLink && !keyWords(name).includes("uri") ? `${label} needs its ID, not a link` : null;
 
 /** What services call the name of something, the best one first. */
 const nameKeys = ["name", "title", "display_name", "full_name", "subject", "summary"];
@@ -308,11 +300,12 @@ export function fieldValues(data: Fields, path: string, kind?: EventField["kind"
 export type EventSettings = Record<string, string | number | boolean | string[]>;
 
 /** The settings as Composio takes them, in one order. `problem` names the first that doesn't fit. */
-export function checkSettings(service: string, event: Pick<CatalogEvent, "settings">, given: Record<string, unknown>): { settings: EventSettings } | { problem: string } {
+export function checkSettings(event: Pick<CatalogEvent, "settings">, given: Record<string, unknown>): { settings: EventSettings } | { problem: string } {
   const settings: EventSettings = {};
   const unknown = Object.keys(given).find((name) => !event.settings.some((setting) => setting.name === name));
   if (unknown !== undefined) return { problem: `This event has no setting "${unknown}"` };
-  for (const { name, label, kind, many, options, required } of [...event.settings].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+  for (const setting of [...event.settings].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    const { name, label, kind, many, options, required } = setting;
     if (many) {
       // A text has them with commas, as the CLI takes them.
       const values: unknown = typeof given[name] === "string" ? given[name].split(",") : (given[name] ?? []);
@@ -325,10 +318,9 @@ export function checkSettings(service: string, event: Pick<CatalogEvent, "settin
       if (picked.length > 0) settings[name] = picked;
       continue;
     }
-    const typed = typeof given[name] === "string" ? given[name].trim() : given[name];
-    const linked = typeof typed === "string" ? idInLink(service, name, typed) : undefined;
-    if (linked === null) return { problem: `${label} needs its ID. This link doesn’t show clearly which one that is.` };
-    const value = linked ?? typed;
+    const value = typeof given[name] === "string" ? given[name].trim() : given[name];
+    const problem = linkProblem(setting, String(value));
+    if (problem) return { problem };
     if (typeof value === "object") return { problem: `${label} has to be one value` };
     if (value === undefined || value === "") {
       if (required) return { problem: `${label} is required` };

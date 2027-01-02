@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useAction } from "convex/react";
-import { belongsTo, idInLink, isIdName, parentsOf, takesLink } from "@convoy/integrations";
+import { belongsTo, isIdName, linkProblem, parentsOf } from "@convoy/integrations";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { SheetPopover, SheetSelect } from "@/components/blocks/mobile/mobile-sheet-menu";
 import { InfoPopover } from "@/components/custom/info-popover";
@@ -57,8 +57,6 @@ export const eventSourceKey = (source: AutomationEventSource | undefined) =>
 export const missingSetting = (event: CatalogEvent | undefined, source: AutomationEventSource | undefined) =>
   event?.settings.find(({ name, required }) => required && !source?.settings.some((item) => item.name === name && String(item.value).trim())) ?? null;
 
-const UNCLEAR_LINK = "This link doesn’t show clearly which ID it is. Enter the ID.";
-
 const fieldId = (name: string) => `automation-event-${name}`;
 
 type FieldsProps = {
@@ -73,7 +71,7 @@ type FieldsProps = {
 
 /** The event's own settings, as its catalog describes them (docs/specs/connectors.md#events). */
 export function EventSettings({ projectId, source, event, onChange, missing, disabled }: FieldsProps) {
-  const { connectionId, provider, settings } = source;
+  const { connectionId, settings } = source;
   const isKnown = ({ name }: Value) => !!event?.settings.some((setting) => setting.name === name);
   // Also one that the catalog doesn't have anymore: it still counts until something else is picked.
   const saved = settings.filter((item) => !isKnown(item)).map(({ name, label, value, shown }) => (
@@ -88,15 +86,14 @@ export function EventSettings({ projectId, source, event, onChange, missing, dis
     const listed = setting.listed || !!setting.listTool;
     const value = settings.find((item) => item.name === name);
     const set = (next: string | string[], shown?: string) => {
-      // What was picked of one board isn't there in another. A link to the same board changes nothing.
-      const id = typeof next === "string" ? (idInLink(provider, name, next) ?? next) : next;
-      const isOfThis = (item: Value) => String(id) !== String(value?.value ?? "") && event.settings.some((other) => other.name === item.name && belongsTo(other, event.settings).includes(name));
+      // What was picked of one board isn't there in another.
+      const isOfThis = (item: Value) => String(next) !== String(value?.value ?? "") && event.settings.some((other) => other.name === item.name && belongsTo(other, event.settings).includes(name));
       const others = settings.filter((item) => item.name !== name && isKnown(item) && !isOfThis(item));
       onChange(next.length === 0 ? others : [...others, { name, label, value: next, chosen: true, ...(shown !== undefined && { shown }) }]);
     };
-    const problem = missing === name ? `${label} is required` : value && idInLink(provider, name, String(value.value)) === null ? UNCLEAR_LINK : null;
+    const problem = missing === name ? `${label} is required` : linkProblem(setting, String(value?.value));
     const errorId = problem ? `${fieldId(name)}-error` : undefined;
-    const props = { provider, setting, value, set, disabled, errorId };
+    const props = { setting, value, set, disabled, errorId };
     const given = Object.fromEntries(parentsOf(setting.listTool).map((parent) => [parent, settings.find((item) => item.name === parent)?.value ?? ""]));
     const first = event.settings.find((other) => given[other.name] === "");
     return (
@@ -128,27 +125,21 @@ export function EventSettings({ projectId, source, event, onChange, missing, dis
   );
 }
 
-type InputProps = { provider: string; setting: Setting; value: Value | undefined; set: (value: string | string[], shown?: string) => void; disabled: boolean; errorId: string | undefined };
+type InputProps = { setting: Setting; value: Value | undefined; set: (value: string | string[], shown?: string) => void; disabled: boolean; errorId: string | undefined };
 
-function Text({ provider, setting: { name, kind, default: preset }, value, set, disabled, errorId, autoFocus }: InputProps & { autoFocus?: boolean }) {
+function Text({ setting: { name, kind, default: preset }, value, set, disabled, errorId, autoFocus }: InputProps & { autoFocus?: boolean }) {
   return (
     <Input
       autoFocus={autoFocus}
       id={fieldId(name)}
       value={value ? String(value.value) : ""}
-      placeholder={preset ?? (takesLink(provider, name) ? "Paste a link or an ID" : isIdName(name) ? "Enter an ID" : undefined)}
+      placeholder={preset ?? (isIdName(name) ? "Enter the ID" : undefined)}
       maxLength={500}
       inputMode={kind === "integer" ? "numeric" : kind === "number" ? "decimal" : undefined}
       disabled={disabled}
       aria-invalid={errorId ? true : undefined}
       aria-describedby={errorId}
       onChange={(event) => set(event.target.value)}
-      onPaste={(event) => {
-        const id = idInLink(provider, name, event.clipboardData.getData("text"));
-        if (!id) return;
-        event.preventDefault();
-        set(id);
-      }}
     />
   );
 }
@@ -204,7 +195,7 @@ type Target = { projectId: Id<"projects">; connectionId: Id<"connectorConnection
  * A setting whose values the service lists, such as its boards. It asks once someone looks. When that fails, the ID can still be typed.
  * `first` is the setting that has to be picked before it.
  */
-function Listed({ target, first, provider, setting, value, set, disabled, errorId }: InputProps & { target: Target; first: string | undefined }) {
+function Listed({ target, first, setting, value, set, disabled, errorId }: InputProps & { target: Target; first: string | undefined }) {
   const { name, label, required } = setting;
   const read = useAction(api.integrations.events.choices);
   const [options, setOptions] = useState<{ id: string; name: string }[] | "failed" | null>(null);
@@ -221,19 +212,19 @@ function Listed({ target, first, provider, setting, value, set, disabled, errorI
   if (options === "failed") {
     return (
       <>
-        <Text provider={provider} setting={setting} value={value} set={set} disabled={disabled} errorId={errorId} autoFocus={open} />
+        <Text setting={setting} value={value} set={set} disabled={disabled} errorId={errorId} autoFocus={open} />
         <p className="text-xs text-muted-foreground">Couldn’t load the list.</p>
       </>
     );
   }
   const chosen = value && (choiceName(options ?? [], value.value) ?? value.shown ?? String(value.value));
   const typed = query.trim();
-  const linked = idInLink(provider, name, typed);
-  const matches = (options ?? []).map(({ id }) => ({ id, name: choiceName(options!, id)! })).filter((option) => option.id === (linked ?? typed) || (linked === undefined && option.name.toLowerCase().includes(typed.toLowerCase())));
+  const problem = linkProblem(setting, typed);
+  const matches = (options ?? []).map(({ id }) => ({ id, name: choiceName(options!, id)! })).filter((option) => option.id === typed || option.name.toLowerCase().includes(typed.toLowerCase()));
   // A list can be too long to have everything. What could be an ID is offered as one, also when it's a part of a name.
-  const isListed = (options ?? []).some(({ id }) => id === (linked ?? typed));
-  const isOther = linked !== undefined ? linked !== null : /^\S+$/.test(typed) && (matches.length === 0 || /[\d@:]/.test(typed));
-  const other = options !== null && !isListed && isOther ? (linked ?? typed) : null;
+  const isListed = (options ?? []).some(({ id }) => id === typed);
+  const isOther = !problem && /^\S+$/.test(typed) && (matches.length === 0 || /[\d@:]/.test(typed));
+  const other = options !== null && !isListed && isOther ? typed : null;
   const pick = (id: string, shown?: string) => {
     set(id, shown);
     show(false);
@@ -252,14 +243,14 @@ function Listed({ target, first, provider, setting, value, set, disabled, errorI
         </Button>
       }
     >
-      <SearchablePicker query={query} onQueryChange={setQuery} placeholder={takesLink(provider, name) ? "Search or paste a link..." : "Search..."} listClassName="max-h-80">
+      <SearchablePicker query={query} onQueryChange={setQuery} placeholder="Search..." listClassName="max-h-80">
         {!required && value ? <SearchablePickerItem onClick={() => pick("")}>Not set</SearchablePickerItem> : null}
         {matches.map((option) => (
           <SearchablePickerItem key={option.id} checked={!!value && option.id === String(value.value)} onClick={() => pick(option.id, option.name)}>
             <span className="truncate">{visibleName(option.name)}</span>
           </SearchablePickerItem>
         ))}
-        {matches.length > 0 || linked ? null : <div className="px-2 py-2.5 text-sm text-muted-foreground">{options === null ? "Loading…" : linked === null ? UNCLEAR_LINK : "Nothing found."}</div>}
+        {matches.length > 0 ? null : <div className="px-2 py-2.5 text-sm text-muted-foreground">{options === null ? "Loading…" : (problem ?? "Nothing found.")}</div>}
         {other ? <SearchablePickerItem onClick={() => pick(other)}><span className="truncate">Use ID “{other}”</span></SearchablePickerItem> : null}
       </SearchablePicker>
     </SheetPopover>

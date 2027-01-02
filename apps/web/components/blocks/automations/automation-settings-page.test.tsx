@@ -995,23 +995,23 @@ describe("AutomationSettingsPage", () => {
     });
 
     // Closest: the test above, which picks what the list has.
-    test("a pasted link fills in the ID, in the search of a list and in a text field", async () => {
+    test("an ID that isn't listed can be typed, and a link is refused", async () => {
       const listTool = { tool: "BOARDS", inputs: [] };
-      const sent = happens("MOVED", "Card moved", [setting("board_id", { label: "Board", listTool }), setting("to_board_id", { label: "To board" }), setting("card_id", { label: "Card" }), setting("note", { label: "Note" })]);
+      const sent = happens("MOVED", "Card moved", [setting("board_id", { label: "Board", listTool }), setting("to_board_id", { label: "To board" }), setting("card_id", { label: "Card", takesLink: true }), setting("note", { label: "Note" })]);
       events.list.mockResolvedValue([{ connectionId: "conn_t", name: "Acme Trello", provider: "trello", service: "Trello", outsiders: false, events: [sent] }]);
       events.choices.mockReset().mockResolvedValue([{ id: "x2DfMTz9", name: "Feedback" }, { id: "b2", name: "Website x2D4" }]);
       live.automation = { ...stored, trigger: { kind: "connection.event", conditions: [], source: { connectionId: "conn_t", provider: "trello", service: "Trello", event: "MOVED", name: "Card moved", version: "7", settings: [] } } };
       render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
       const search = async (text: string) => {
-        if (!screen.queryByPlaceholderText("Search or paste a link...")) fireEvent.click(await screen.findByLabelText("Board"));
-        fireEvent.change(await screen.findByPlaceholderText("Search or paste a link..."), { target: { value: text } });
+        if (!screen.queryByPlaceholderText("Search...")) fireEvent.click(await screen.findByLabelText("Board"));
+        fireEvent.change(await screen.findByPlaceholderText("Search..."), { target: { value: text } });
       };
-      // One that is listed has its name. Another one has its ID.
-      await search("https://trello.com/b/x2DfMTz9/plan");
+      const link = "https://trello.com/b/x2DfMTz9/plan";
+      await search("x2DfMTz9");
       expect(await screen.findByRole("button", { name: "Feedback" })).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Website x2D4" })).toBeNull();
-      await search("https://trello.com/c/x2DfMTz9");
-      expect(screen.getByText("This link doesn’t show clearly which ID it is. Enter the ID.")).toBeTruthy();
+      await search(link);
+      expect(screen.getByText("Board needs its ID, not a link")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /Use ID/ })).toBeNull();
       await search("Feedbak");
       expect(screen.getByText("Nothing found.")).toBeTruthy();
       expect(screen.getByRole("button", { name: "Use ID “Feedbak”" })).toBeTruthy();
@@ -1022,19 +1022,17 @@ describe("AutomationSettingsPage", () => {
       expect(screen.getByRole("button", { name: "Use ID “x2D”" })).toBeTruthy();
       await search("Feed back");
       expect(screen.queryByRole("button", { name: /Use ID/ })).toBeNull();
-      await search("https://trello.com/b/Qr7sTUv8/plan");
+      await search("Qr7sTUv8");
       fireEvent.click(await screen.findByRole("button", { name: "Use ID “Qr7sTUv8”" }));
       await waitFor(() => expect(screen.getByLabelText("Board").textContent).toBe("Qr7sTUv8"));
 
-      const other = screen.getByLabelText<HTMLInputElement>("To board");
-      expect([other.placeholder, ...["Card", "Note"].map((name) => screen.getByLabelText<HTMLInputElement>(name).placeholder)]).toEqual(["Paste a link or an ID", "Enter an ID", ""]);
-      fireEvent.change(other, { target: { value: "https://trello.com/boards" } });
-      expect(screen.getByText("This link doesn’t show clearly which ID it is. Enter the ID.")).toBeTruthy();
-      fireEvent.paste(other, { clipboardData: { getData: () => "https://trello.com/b/TsEwXyZa/plan" } });
-      expect(other.value).toBe("TsEwXyZa");
-      // A text that takes no ID keeps its link.
-      fireEvent.paste(screen.getByLabelText("Note"), { clipboardData: { getData: () => "https://trello.com/b/TsEwXyZa/plan" } });
-      expect(screen.getByLabelText<HTMLInputElement>("Note").value).toBe("");
+      const typed = ["To board", "Card", "Note"].map((name) => screen.getByLabelText<HTMLInputElement>(name));
+      expect(typed.map(({ placeholder }) => placeholder)).toEqual(["Enter the ID", "Enter the ID", ""]);
+      // The service says that a card's link will do. A note is no ID.
+      for (const input of typed) fireEvent.change(input, { target: { value: link } });
+      expect(screen.getAllByText(/not a link/).map(({ textContent }) => textContent)).toEqual(["To board needs its ID, not a link"]);
+      fireEvent.change(typed[0], { target: { value: "x2DfMTz9" } });
+      expect(screen.queryByText(/not a link/)).toBeNull();
     });
 
     // Closest: "conditions picked from the options, or typed…", whose fields are the same for every pull request. An event brings its own.

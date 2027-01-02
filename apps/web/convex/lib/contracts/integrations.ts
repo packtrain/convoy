@@ -83,6 +83,7 @@ export const eventSetting = v.object({
   options: v.array(v.string()), default: v.union(v.string(), v.null()), listed: v.boolean(),
   // A setting without it takes a typed ID, also in a catalog stored before OS-3476.
   listTool: v.optional(settingList),
+  takesLink: v.optional(v.literal(true)),
 });
 /** One thing that an event says, by its path in the data (docs/specs/automations.md#the-fields-of-an-event). */
 export const eventField = v.object({

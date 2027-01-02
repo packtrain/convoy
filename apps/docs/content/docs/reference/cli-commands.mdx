@@ -1051,7 +1051,7 @@ convoy automations workspace [--retry]
 - `--on linear:issue-created` starts a thread or creates a task on an event of a connection. Name
   the connection by its ID, name or service, and the event as
   `convoy connectors events` prints it. `--set <setting>=<value>` fills in what
-  the event needs, and repeats. A value is an ID, a link to the thing, or a name that the service lists. Where a setting has `many`, separate several values with commas. On `update`, `--set` alone changes one setting,
+  the event needs, and repeats. A value is an ID or a name that the service lists. A link isn't an ID. Where a setting has `many`, separate several values with commas. On `update`, `--set` alone changes one setting,
   and `--set team=` clears it. When you change a board, also name its list again or clear it: `--set board=Roadmap --set list=Doing`. The command doesn't allow the event: a project
   admin does that in Convoy, and the automation doesn't start until then. See
   [Start an automation from a service](/docs/using/connections#start-an-automation-from-a-service).

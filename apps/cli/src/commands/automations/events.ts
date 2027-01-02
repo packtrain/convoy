@@ -83,7 +83,7 @@ export async function listValues(client: ConvoyClient, target: Target, event: Ca
   return choicesOf(client, target, event.slug, setting, values);
 }
 
-/** Puts each `--set setting=value` in `settings`. A value can be the ID or the name of what the service lists, or a link, which only Convoy reads. */
+/** Puts each `--set setting=value` in `settings`. A value can be the ID or the name of what the service lists. */
 async function applySets(client: ConvoyClient, target: Target, event: CatalogEvent, settings: Map<string, EventSource["settings"][number]>, sets: string[]) {
   const given = sets.map((item) => {
     const [wanted, value] = [item.slice(0, Math.max(item.indexOf("="), 0)).trim(), item.slice(item.indexOf("=") + 1).trim()];
@@ -93,12 +93,14 @@ async function applySets(client: ConvoyClient, target: Target, event: CatalogEve
   // A list is looked up on its board, so the board goes first.
   for (const { setting, value } of given.sort((a, b) => parentsOf(a.setting).length - parentsOf(b.setting).length)) {
     const { name, label, listed, listTool } = setting;
+    // Convoy refuses it too, but only after the lists on that board couldn't be read.
+    if (!setting.takesLink && /(^|_)g?id$|[a-z]Id$/.test(name) && /^https?:\/\//i.test(value)) throw new Error(`${label} needs its ID, not a link`);
     if (!value) settings.delete(name);
     else {
-      const found = (listed || listTool) && !/^https?:\/\//i.test(value) ? await choicesOf(client, target, event.slug, setting, settings).catch(() => {
+      const found = listed || listTool ? await choicesOf(client, target, event.slug, setting, settings).catch(() => {
         if (listed) throw new Error(`Couldn't read the values of ${label}. Try again.`);
         // A name stored as an ID would give an event that never comes.
-        if (!/^\S*[\d@:]\S*$/.test(value)) throw new Error(`Couldn't read what ${label} can be. Pass its ID or a link, or try again.`);
+        if (!/^\S*[\d@:]\S*$/.test(value)) throw new Error(`Couldn't read what ${label} can be. Pass its ID, or try again.`);
         console.error(`Couldn't read what ${label} can be, so "${value}" counts as its ID.`);
         return [];
       }) : [];

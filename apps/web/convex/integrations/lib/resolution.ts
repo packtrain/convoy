@@ -180,7 +180,7 @@ export async function resolveEventSource(ctx: QueryCtx, project: Doc<"projects">
   const { provider } = connection;
   const stored = await getGatewayEvents(ctx, route.gatewayAccountId, provider);
   const event = await ensure(stored?.events.find(({ slug }) => slug === source.event) ?? null).notNull(errors.event);
-  const checked = checkSettings(provider, event, Object.fromEntries(source.settings.map(({ name, value }) => [name, value])));
+  const checked = checkSettings(event, Object.fromEntries(source.settings.map(({ name, value }) => [name, value])));
   if ("problem" in checked) throw new ConvexError(checked.problem);
   if (before?.connectionId === connectionId && before.event === event.slug) requireChosenAgain(event.settings, source, before, checked.settings);
   if (!connection.access) {

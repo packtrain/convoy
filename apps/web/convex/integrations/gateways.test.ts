@@ -3509,12 +3509,11 @@ test("what was chosen on one board isn't saved with another, unless the same sav
     return Object.fromEntries((await stored()).map(({ name, value }) => [name, value]));
   };
   const kept = { list_id: "topics", card_id: "c1", note: "hi" };
-  // The same board as a link is the same board, also for reading its lists.
-  const link = "https://trello.com/b/Abcd1234/roadmap";
-  expect(await save({ board_id: link, ...kept })).toEqual({ board_id: "Abcd1234", ...kept });
-  expect(await stored()).toEqual(first);
-  await asUser.action(events.choices, { projectId, connectionId, event: "TRELLO_MOVED", setting: "list_id", settings: { board_id: link } });
+  await asUser.action(events.choices, { projectId, connectionId, event: "TRELLO_MOVED", setting: "list_id", settings: { board_id: "Abcd1234" } });
   expect(JSON.parse(String(request.mock.calls.at(-1)![1]!.body)).arguments).toEqual({ idBoard: "Abcd1234" });
+  // A link would be saved as an ID, and the event would never come.
+  await expect(save({ ...kept, board_id: "https://trello.com/b/Abcd1234/roadmap" })).rejects.toThrow("Board needs its ID, not a link");
+  expect(await stored()).toEqual(first);
   // An older client sends what it had. Only the list is surely on that board.
   await expect(save({ board_id: "Efgh5678", ...kept })).rejects.toThrow(errors.eventChoice(["List"], ["Board"]));
   expect(await stored()).toEqual(first);
