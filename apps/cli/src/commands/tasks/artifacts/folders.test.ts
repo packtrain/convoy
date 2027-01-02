@@ -63,6 +63,16 @@ describe("artifacts folders", () => {
     await run("delete", "folder_2", "--json");
     expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.remove, { folderId: "folder_2" });
     expect(printed()).toEqual({ folderId: "folder_2", deleted: true });
+
+    // Several go in one batch, in the order given.
+    const items = [{ kind: "folder", id: "folder_2" }, { kind: "folder", id: "folder_1" }];
+    mutation.mockResolvedValueOnce({ moved: [], failed: [] });
+    await run("move", "folder_2", "folder_1", "--to-root", "--json");
+    expect(mutation).toHaveBeenLastCalledWith(api.artifacts.batch.move, { items, taskId: null, folderId: null });
+    mutation.mockResolvedValueOnce({ removed: items, failed: [] });
+    await run("delete", "folder_2", "folder_1", "--json");
+    expect(mutation).toHaveBeenLastCalledWith(api.artifacts.batch.remove, { items });
+    expect(printed()).toEqual({ removed: items, failed: [] });
   });
 
   it("prints one safe row per folder, and fails for a parent that is gone", async () => {

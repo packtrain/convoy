@@ -47,15 +47,15 @@ Commands covered:
 - `convoy artifacts get <artifactId> [--version <versionId>]`
 - `convoy artifacts create [<taskId|ref> | --task <ref> | --project [id]] [--private | --team] [--folder <folderId>] ...`
 - `convoy artifacts update <artifactId> [--private | --team] ...`
-- `convoy artifacts move <artifactId> (--to-task <taskId|ref> | --to-project | --to-folder <folderId> | --to-root)`
+- `convoy artifacts move <artifactIds...> (--to-task <taskId|ref> | --to-project | --to-folder <folderId> | --to-root)`
 - `convoy artifacts pin <artifactId>`, `convoy artifacts unpin <artifactId>`
 - `convoy artifacts versions <artifactId>`, `convoy artifacts restore <artifactId> --version <versionId>`
-- `convoy artifacts delete <artifactId>`
+- `convoy artifacts delete <artifactIds...>`
 - `convoy artifacts folders list [--parent <folderId>]`
 - `convoy artifacts folders create --name <name> [--parent <folderId>] [--color <hex>] [--private]`
 - `convoy artifacts folders update <folderId> [--name <name>] [--color <hex> | --clear-color]`
-- `convoy artifacts folders move <folderId> (--to-folder <folderId> | --to-root)`
-- `convoy artifacts folders delete <folderId>`
+- `convoy artifacts folders move <folderIds...> (--to-folder <folderId> | --to-root)`
+- `convoy artifacts folders delete <folderIds...>`
 - `convoy artifacts threads <artifactId>`
 - `convoy artifacts upload-image <taskId|ref> <file>`
 - `convoy tasks artifacts ...` is an alias that hands its arguments to
@@ -695,8 +695,12 @@ does not repeat". `--limit` takes a whole number from 1.
 
 ### `artifacts move`
 
-- Calls `artifacts.artifacts.moveTaskArtifact`.
-- Usage: `convoy artifacts move <artifactId> (--to-task <taskId> | --to-project | --to-folder <folderId> | --to-root)`.
+- Calls `artifacts.artifacts.moveTaskArtifact` for one ID. Several IDs, up to
+  100, go in one `artifacts.batch.move`
+  ([project-artifacts.md](project-artifacts.md#several-at-once)): what can't move
+  stays, the rest go through, and the command exits 1. Text output prints "Moved
+  2 of 3" with each ID and each error, and JSON output is `{ moved, failed }`.
+- Usage: `convoy artifacts move <artifactIds...> (--to-task <taskId> | --to-project | --to-folder <folderId> | --to-root)`.
 - Exactly one of the four is required.
 - `--to-task` accepts a task ID or ref, resolved like `tasks get` (`--project`,
   `--org`). A private project artifact moved into a task becomes Team, and the
@@ -709,7 +713,7 @@ does not repeat". `--limit` takes a whole number from 1.
   ([project-artifacts.md](project-artifacts.md#moving-within-the-project)),
   except that a private folder also makes it private
   ([rules](project-artifacts.md#private-folders)).
-- JSON output returns `{ artifactId, taskId }`, with `taskId: null` after a
+- For one ID, JSON output returns `{ artifactId, taskId }`, with `taskId: null` after a
   move to the project, plus `folderId` for `--to-folder` and `--to-root`.
 - Text output names the place: `Task: <id>`, `Folder: <id>`,
   `Location: project root` for `--to-root`, or `Location: project` for
@@ -744,7 +748,9 @@ does not repeat". `--limit` takes a whole number from 1.
 
 ### `artifacts delete`
 
-- Calls `artifacts.artifacts.deleteTaskArtifact`.
+- Calls `artifacts.artifacts.deleteTaskArtifact` for one ID, and
+  `artifacts.batch.remove` for several, with the same output and exit code as
+  `artifacts move`; JSON output is `{ removed, failed }`.
 
 ### `artifacts folders`
 
@@ -763,6 +769,9 @@ does not repeat". `--limit` takes a whole number from 1.
 - JSON output: `list` the folders, `create` and `update` `{ folderId }`,
   `move` `{ folderId, parentId }` (null for the root),
   `delete` `{ folderId, deleted }`.
+- `move` and `delete` with several IDs use `artifacts.batch`, like
+  `artifacts move`. They take the folders in the order given, so to delete a
+  folder and the one it is in, name the inner one first.
 
 ### `artifacts threads`
 

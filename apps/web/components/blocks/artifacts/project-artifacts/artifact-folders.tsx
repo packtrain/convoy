@@ -34,6 +34,7 @@ import { getErrorMessage, showConvexErrorToast } from "@/lib/errors";
 import { AppLink, appRoute, href, type RouteTarget } from "@/lib/navigation";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
+import { iconUnderCheckbox, ItemCheckbox, SELECTED_ITEM, selectLinkProps, SelectMenuItem, type ItemSelect } from "./artifact-selection";
 
 // Folders on the Artifacts page (docs/specs/project-artifacts.md#artifacts-page).
 
@@ -72,12 +73,20 @@ export function PrivateLock({ visibility }: { visibility: ArtifactFolder["visibi
   return <TooltipExt content={PRIVATE_NOTE}>{lockIcon}</TooltipExt>;
 }
 
+function privateDropText({ isPinned, several }: DropTarget["dragged"]): string {
+  if (!several) return isPinned ? "Becomes private and leaves the team's sidebar" : "Only you and your agents will see it";
+  // Private already, or not going in.
+  if (several.files === 0) return "No file changes who sees it";
+  const files = several.files === 1 ? "1 file becomes private" : `${several.files} files become private`;
+  return several.pinned === 0 ? files : `${files}, ${several.pinned} ${several.pinned === 1 ? "leaves" : "leave"} the team's sidebar`;
+}
+
 /** On a private folder's edge while a drag is over it: a drop has no confirm, so the target says who will see the file. */
 function PrivateDropNote({ visibility, drop, className }: { visibility: ArtifactFolder["visibility"]; drop: DropTarget; className: string }) {
   if (!drop.isOver || visibility !== "private") return null;
   return (
-    <span className={cn("pointer-events-none absolute z-10 w-max rounded-full border bg-popover px-2 py-0.5 text-xs text-popover-foreground shadow-sm", className)}>
-      {drop.isPinned ? "Becomes private and leaves the team's sidebar" : "Only you and your agents will see it"}
+    <span className={cn("pointer-events-none absolute z-10 w-max rounded-xl border bg-popover px-2 py-0.5 text-xs text-popover-foreground shadow-sm", className)}>
+      {privateDropText(drop.dragged)}
     </span>
   );
 }
@@ -179,6 +188,7 @@ export function FolderItem({
   link,
   drop,
   dragProps,
+  select,
   onEdit,
   onMove,
   onDelete,
@@ -190,6 +200,7 @@ export function FolderItem({
   link: RouteTarget;
   drop: DropTarget;
   dragProps: DragProps;
+  select: ItemSelect | null;
   onEdit: (() => void) | null;
   onMove: (() => void) | null;
   onDelete: (() => void) | null;
@@ -203,6 +214,7 @@ export function FolderItem({
       className={cn(
         "group relative",
         isGrid ? "rounded-xl" : "transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50",
+        !isGrid && select?.isSelected && SELECTED_ITEM.list,
         // The card's background would cover an inset ring.
         drop.isOver && (isGrid ? "ring-2 ring-ring" : "bg-accent ring-2 ring-ring ring-inset [--folder-max-l:0.59]")
       )}
@@ -214,15 +226,17 @@ export function FolderItem({
             href={link}
             aria-label={`${folder.name}, ${folder.visibility === "private" ? "private folder" : "folder"}${distinction ? `, created ${distinction}` : ""}`}
             {...dragProps}
+            {...selectLinkProps(select)}
             className={cn(
               "flex items-center py-3",
               MENU_ROOM[layout][isMenuOpen ? "open" : "closed"],
               isGrid
                 ? "h-full gap-2 rounded-xl border edge-quiet bg-card pl-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                : "gap-3 pl-4"
+                : "gap-3 pl-4",
+              isGrid && select?.isSelected && SELECTED_ITEM.grid
             )}
           >
-            <FolderIcon color={folder.color} />
+            <FolderIcon color={folder.color} className={iconUnderCheckbox(select) || undefined} />
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="min-w-0 truncate text-sm font-medium">{folder.name}</span>
               {/* No tooltip of its own: it and the folder's would close each other. */}
@@ -235,7 +249,9 @@ export function FolderItem({
           <FolderOrigin folder={folder} distinction={distinction} />
         </TooltipContent>
       </Tooltip>
-      <PrivateDropNote visibility={folder.visibility} drop={drop} className="-bottom-2.5 left-3" />
+      <ItemCheckbox select={select} label={`${folder.name}${distinction ? `, created ${distinction}` : ""}`} className={cn("top-1/2 -translate-y-1/2", isGrid ? "left-[15px]" : "left-4")} />
+      {/* A card's wraps near its width, so the last column's stays on the page. */}
+      <PrivateDropNote visibility={folder.visibility} drop={drop} className={cn("top-[calc(100%-0.75rem)] left-3", isGrid && "max-w-[calc(100%+1rem)]")} />
       <DropdownMenu open={isMenuOpen} onOpenChange={setIsMenuOpen}>
         <DropdownMenuTrigger asChild>
           <Button
@@ -250,6 +266,7 @@ export function FolderItem({
         <DropdownMenuContent align="end" className="w-48">
           {/* Touch opens no tooltip, so this tells namesakes apart. */}
           {distinction ? <DropdownMenuLabel className="font-normal wrap-anywhere">Created {distinction}</DropdownMenuLabel> : null}
+          <SelectMenuItem select={select} />
           {onEdit ? (
             <DropdownMenuItem onSelect={onEdit}>
               <Pencil /> Edit…

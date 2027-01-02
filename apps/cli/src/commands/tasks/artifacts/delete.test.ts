@@ -47,18 +47,26 @@ describe("tasks artifacts delete command", () => {
     });
   });
 
-  it("deletes an artifact by id", async () => {
+  it("deletes artifacts by id", async () => {
     // Inside a thread run (docs/specs/agent-attribution.md).
     vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     deleteTaskArtifactCommand.setOptionValue("json", true);
 
     await Reflect.get(deleteTaskArtifactCommand, "_actionHandler").call(
       deleteTaskArtifactCommand,
-      ["artifact_1"]
+      [["artifact_1"]]
     );
 
     expect(mutation).toHaveBeenCalledWith(api.artifacts.artifacts.deleteTaskArtifact, {
       artifactId: "artifact_1",
+      attributionToken: "signed.context",
+    });
+
+    // Several go in one batch.
+    mutation.mockResolvedValueOnce({ removed: [], failed: [] });
+    await Reflect.get(deleteTaskArtifactCommand, "_actionHandler").call(deleteTaskArtifactCommand, [["artifact_1", "artifact_2"]]);
+    expect(mutation).toHaveBeenLastCalledWith(api.artifacts.batch.remove, {
+      items: [{ kind: "artifact", id: "artifact_1" }, { kind: "artifact", id: "artifact_2" }],
       attributionToken: "signed.context",
     });
   });

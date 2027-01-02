@@ -171,6 +171,9 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: "Artifacts",
     shortcuts: [
+      { label: "Extend selection of files and folders", write: true, hotkeys: [TASK_TABLE_HOTKEYS.extendUp, TASK_TABLE_HOTKEYS.extendDown] },
+      { label: "Clear selection of files and folders", write: true, hotkeys: ["Escape"] },
+      { label: "Delete selected files and folders", write: true, hotkeys: [TASK_TABLE_HOTKEYS.delete] },
       { label: "Open block menu while editing", write: true, hotkeys: ["/"] },
       { label: "Paste as Markdown", write: true, hotkeys: [ARTIFACT_PASTE_MARKDOWN_SHORTCUT] },
       { label: "Comment on selected text", write: true, hotkeys: [ARTIFACT_COMMENT_SELECTION_SHORTCUT] },

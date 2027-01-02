@@ -124,7 +124,7 @@ export function TaskArtifactPanelHeader({
   const { nameInputValue, setNameInputValue, saveState, saveStatusText } = name;
   const navigation = useNavigation();
   const [isDeleting, setIsDeleting] = useState(false);
-  const [moveTarget, setMoveTarget] = useState<ComponentProps<typeof MoveToFolderDialog>["item"] | null>(null);
+  const [moveTarget, setMoveTarget] = useState<ComponentProps<typeof MoveToFolderDialog>["items"] | null>(null);
   const historyOpening = useRef(false);
   // Members move and delete project artifacts here; a task artifact's are on its task (docs/specs/project-artifacts.md#artifacts-page).
   const canManage = !disabled && !artifact.taskId;
@@ -339,15 +339,17 @@ export function TaskArtifactPanelHeader({
             {canManage ? (
               <DropdownMenuItem
                 onSelect={() =>
-                  setMoveTarget({
-                    kind: "artifact",
-                    id: artifact._id,
-                    name: artifact.name,
-                    folderId: artifact.folderId ?? null,
-                    isPrivate: artifact.visibility === "private",
-                    isPinned: pin?.isPinned,
-                    ...onlyInto(artifact),
-                  })
+                  setMoveTarget([
+                    {
+                      kind: "artifact",
+                      id: artifact._id,
+                      name: artifact.name,
+                      folderId: artifact.folderId ?? null,
+                      isPrivate: artifact.visibility === "private",
+                      isPinned: pin?.isPinned,
+                      ...onlyInto(artifact),
+                    },
+                  ])
                 }
               >
                 <FolderInput />
@@ -374,7 +376,7 @@ export function TaskArtifactPanelHeader({
         {moveTarget ? (
           <MoveToFolderDialog
             projectId={artifact.projectId}
-            item={moveTarget}
+            items={moveTarget}
             onClose={() => setMoveTarget((current) => (current === moveTarget ? null : current))}
           />
         ) : null}

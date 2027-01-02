@@ -729,7 +729,13 @@ describe("artifacts", () => {
       expect(await t.run((run) => run.db.get("artifacts", artifactId))).not.toHaveProperty("content");
       expect((await storedContent(t, artifactId))?.content).toBe("New content");
 
-      await asUser.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId });
+      vi.useFakeTimers();
+      try {
+        await asUser.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId });
+        await t.finishAllScheduledFunctions(vi.runAllTimers);
+      } finally {
+        vi.useRealTimers();
+      }
       expect(await storedContent(t, artifactId)).toBeNull();
 
       const deleted = await asUser.query(api.artifacts.artifacts.getTaskArtifact, {

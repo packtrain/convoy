@@ -11,10 +11,12 @@ import { errors } from "@/convex/artifacts/errors";
 import { setResourceDragPayload, type ResourceDragPayload } from "@/lib/tasks/resource-drag";
 import { useArtifactMoveDrop } from "./use-artifact-move-drop";
 
-const { moveMock, moveFolderMock, toastSuccess, toastError } = vi.hoisted(() => ({ moveMock: vi.fn(), moveFolderMock: vi.fn(), toastSuccess: vi.fn(), toastError: vi.fn() }));
+const { moveMock, batchMock, toastSuccess, toastError } = vi.hoisted(() => ({ moveMock: vi.fn(), batchMock: vi.fn(), toastSuccess: vi.fn(), toastError: vi.fn() }));
 vi.mock("convex/react", () => ({
-  useMutation: (fn: Parameters<typeof getFunctionName>[0]) => (getFunctionName(fn) === getFunctionName(api.artifacts.artifactFolders.move) ? moveFolderMock : moveMock),
+  useMutation: (fn: Parameters<typeof getFunctionName>[0]) => (getFunctionName(fn) === getFunctionName(api.artifacts.batch.move) ? batchMock : moveMock),
 }));
+/** What the batch answers for one item that went. */
+const went = (visibility: "private" | "team", unpinned = false) => ({ moved: [{ kind: "artifact", id: "moved", from: { taskId: null, folderId: null, visibility }, unpinned }], failed: [] });
 vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: toastError } }));
 
 function dataTransferWith(payload: ResourceDragPayload): DataTransfer {
@@ -150,29 +152,27 @@ describe("useArtifactMoveDrop", () => {
   // The targets above confirm every drop; within the project nothing about who sees it changes, so this one doesn't.
   test("a folder takes the project's files and folders at once, and a task's artifact after a confirm", async () => {
     moveMock.mockResolvedValue(null);
-    moveFolderMock.mockResolvedValue(null);
+    batchMock.mockResolvedValue(went("private"));
     const design = { folderId: "folder_1" as Id<"artifactFolders">, folderName: "Design" };
     render(<Target to={design} />);
 
     drop({ ...privateArtifact, folderId: null });
     expect(screen.queryByRole("dialog")).toBeNull();
     // Where it was dragged from, so a move since then is rejected.
-    expect(moveMock).toHaveBeenCalledWith({ artifactId: "artifact_private", taskId: null, folderId: "folder_1", expectedTaskId: null, expectedFolderId: null });
+    expect(batchMock).toHaveBeenCalledWith({ items: [{ kind: "artifact", id: "artifact_private", expectedTaskId: null, expectedFolderId: null }], taskId: null, folderId: "folder_1" });
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('"Notes" moved to "Design" and stays private'));
 
     // A sidebar pin doesn't know its folder, so it claims none.
-    moveMock.mockClear();
     drop({ ...teamArtifact, isPinned: true });
-    expect(moveMock).toHaveBeenCalledWith({ artifactId: "artifact_team", taskId: null, folderId: "folder_1", expectedTaskId: null });
+    expect(batchMock).toHaveBeenLastCalledWith({ items: [{ kind: "artifact", id: "artifact_team", expectedTaskId: null }], taskId: null, folderId: "folder_1" });
 
     // Already there, or the folder itself: nothing to do.
-    moveMock.mockClear();
+    batchMock.mockClear();
     drop({ ...teamArtifact, folderId: "folder_1" });
     drop({ kind: "folder", projectId: "project_1", resourceId: "folder_1", name: "Design", folderId: null });
-    expect(moveMock).not.toHaveBeenCalled();
-    expect(moveFolderMock).not.toHaveBeenCalled();
+    expect(batchMock).not.toHaveBeenCalled();
     drop({ kind: "folder", projectId: "project_1", resourceId: "folder_2", name: "Q3", folderId: null });
-    expect(moveFolderMock).toHaveBeenCalledWith({ folderId: "folder_2", parentId: "folder_1", expectedParentId: null });
+    expect(batchMock).toHaveBeenCalledWith({ items: [{ kind: "folder", id: "folder_2", expectedFolderId: null }], taskId: null, folderId: "folder_1" });
 
     drop(taskArtifact);
     expect(screen.getByRole("dialog").textContent).toContain('Move "Spec" to "Design"?');
@@ -198,9 +198,10 @@ describe("useArtifactMoveDrop", () => {
 
     drop({ ...teamArtifact, folderId: null, onlyInto: "team" });
     drop({ kind: "folder", projectId: "project_1", resourceId: "folder_2", name: "Q3", folderId: null, onlyInto: "team" });
-    expect(moveMock).not.toHaveBeenCalled();
-    expect(moveFolderMock).not.toHaveBeenCalled();
+    expect(batchMock).not.toHaveBeenCalled();
 
+    // The toast tells what the server did, not what the drag said.
+    batchMock.mockResolvedValueOnce(went("team")).mockResolvedValueOnce(went("team", true)).mockResolvedValue(went("private"));
     drop({ ...teamArtifact, folderId: null });
     await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith('"Runbook" moved to "Mine". Now Private: only you and your agents can see it'));
     drop({ ...teamArtifact, isPinned: true });

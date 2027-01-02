@@ -29,6 +29,7 @@ import type * as artifacts_artifactComments from "../artifacts/artifactComments.
 import type * as artifacts_artifactFolders from "../artifacts/artifactFolders.js";
 import type * as artifacts_artifactSync from "../artifacts/artifactSync.js";
 import type * as artifacts_artifacts from "../artifacts/artifacts.js";
+import type * as artifacts_batch from "../artifacts/batch.js";
 import type * as artifacts_errors from "../artifacts/errors.js";
 import type * as artifacts_lib_artifactComments_anchor from "../artifacts/lib/artifactComments/anchor.js";
 import type * as artifacts_lib_artifactComments_artifactCommentsRepo from "../artifacts/lib/artifactComments/artifactCommentsRepo.js";
@@ -37,6 +38,7 @@ import type * as artifacts_lib_artifactFoldersRepo from "../artifacts/lib/artifa
 import type * as artifacts_lib_artifactPinsRepo from "../artifacts/lib/artifactPinsRepo.js";
 import type * as artifacts_lib_artifactVersionsRepo from "../artifacts/lib/artifactVersionsRepo.js";
 import type * as artifacts_lib_artifactsRepo from "../artifacts/lib/artifactsRepo.js";
+import type * as artifacts_lib_lifecycle from "../artifacts/lib/lifecycle.js";
 import type * as artifacts_lib_logger from "../artifacts/lib/logger.js";
 import type * as artifacts_lib_normalize from "../artifacts/lib/normalize.js";
 import type * as artifacts_lib_permissions from "../artifacts/lib/permissions.js";
@@ -533,6 +535,7 @@ declare const fullApi: ApiFromModules<{
   "artifacts/artifactFolders": typeof artifacts_artifactFolders;
   "artifacts/artifactSync": typeof artifacts_artifactSync;
   "artifacts/artifacts": typeof artifacts_artifacts;
+  "artifacts/batch": typeof artifacts_batch;
   "artifacts/errors": typeof artifacts_errors;
   "artifacts/lib/artifactComments/anchor": typeof artifacts_lib_artifactComments_anchor;
   "artifacts/lib/artifactComments/artifactCommentsRepo": typeof artifacts_lib_artifactComments_artifactCommentsRepo;
@@ -541,6 +544,7 @@ declare const fullApi: ApiFromModules<{
   "artifacts/lib/artifactPinsRepo": typeof artifacts_lib_artifactPinsRepo;
   "artifacts/lib/artifactVersionsRepo": typeof artifacts_lib_artifactVersionsRepo;
   "artifacts/lib/artifactsRepo": typeof artifacts_lib_artifactsRepo;
+  "artifacts/lib/lifecycle": typeof artifacts_lib_lifecycle;
   "artifacts/lib/logger": typeof artifacts_lib_logger;
   "artifacts/lib/normalize": typeof artifacts_lib_normalize;
   "artifacts/lib/permissions": typeof artifacts_lib_permissions;

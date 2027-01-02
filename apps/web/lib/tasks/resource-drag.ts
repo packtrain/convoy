@@ -16,6 +16,9 @@ const RESOURCE_DRAG_ONLY_INTO_MIME_PREFIX = "application/x-convoy-resource-only-
 // The item's `isPinned`, so a private folder can say what the drop does to the pin.
 const RESOURCE_DRAG_PINNED_MIME = "application/x-convoy-resource-pinned";
 
+// Several of the project's own files and folders: how many files a private folder would make private, and how many of those are pinned.
+const RESOURCE_DRAG_SEVERAL_MIME_PREFIX = "application/x-convoy-resource-several-";
+
 const RESOURCE_KINDS = ["artifact", "attachment", "folder"] as const;
 
 export type ResourceDragKind = (typeof RESOURCE_KINDS)[number];
@@ -62,6 +65,33 @@ export function setResourceDragPayload(
   if (payload.onlyInto) dataTransfer.setData(`${RESOURCE_DRAG_ONLY_INTO_MIME_PREFIX}${payload.onlyInto}`, "");
   if (payload.isPinned) dataTransfer.setData(RESOURCE_DRAG_PINNED_MIME, "");
   if (payload.taskId === undefined) dataTransfer.setData(RESOURCE_DRAG_FROM_PROJECT_MIME, "");
+}
+
+/**
+ * Several of the project's own files and folders in one drag, for its folders only: without a kind marker and a
+ * single payload, tasks and the composer refuse it (docs/specs/project-artifacts.md#several-at-once).
+ */
+export function setResourceDragPayloads(dataTransfer: DataTransfer, payloads: ResourceDragPayload[]): void {
+  if (payloads.length === 1) return setResourceDragPayload(dataTransfer, payloads[0]);
+  dataTransfer.setData(RESOURCE_DRAG_MIME, JSON.stringify(payloads));
+  dataTransfer.setData(resourceDragProjectMime(payloads[0].projectId), "");
+  dataTransfer.setData(RESOURCE_DRAG_FROM_PROJECT_MIME, "");
+  for (const { kind, resourceId } of payloads) {
+    if (kind === "folder") dataTransfer.setData(`${RESOURCE_DRAG_FOLDER_ID_MIME_PREFIX}${resourceId.toLowerCase()}`, "");
+  }
+  // Refused only where none of them fits; the rest of a mixed drag goes in.
+  const [onlyInto, ...others] = new Set(payloads.map((payload) => payload.onlyInto));
+  if (onlyInto && others.length === 0) dataTransfer.setData(`${RESOURCE_DRAG_ONLY_INTO_MIME_PREFIX}${onlyInto}`, "");
+  const turnPrivate = payloads.filter((payload) => payload.kind === "artifact" && !payload.isPrivate && payload.onlyInto !== "team");
+  dataTransfer.setData(`${RESOURCE_DRAG_SEVERAL_MIME_PREFIX}${turnPrivate.length}-${turnPrivate.filter((payload) => payload.isPinned).length}`, "");
+}
+
+/** For a drag of several: how many files a private folder would make private, and how many of those are pinned. Null for a single item. */
+export function dragPrivateCounts(dataTransfer: DataTransfer): { files: number; pinned: number } | null {
+  const marker = dataTransfer.types.find((type) => type.startsWith(RESOURCE_DRAG_SEVERAL_MIME_PREFIX));
+  if (!marker) return null;
+  const [files, pinned] = marker.slice(RESOURCE_DRAG_SEVERAL_MIME_PREFIX.length).split("-").map(Number);
+  return { files, pinned };
 }
 
 export function dragHasResourceForProject(
@@ -120,20 +150,27 @@ function isResourceKind(value: unknown): value is ResourceDragKind {
   return RESOURCE_KINDS.includes(value as ResourceDragKind);
 }
 
-export function readResourceDragPayload(
-  dataTransfer: DataTransfer
-): ResourceDragPayload | null {
-  const raw = dataTransfer.getData(RESOURCE_DRAG_MIME);
-  if (!raw) {
-    return null;
-  }
-
-  let parsed: unknown;
+function readDragData(dataTransfer: DataTransfer): unknown {
   try {
-    parsed = JSON.parse(raw);
+    return JSON.parse(dataTransfer.getData(RESOURCE_DRAG_MIME));
   } catch {
     return null;
   }
+}
+
+/** One item; null for a drag of several. */
+export function readResourceDragPayload(dataTransfer: DataTransfer): ResourceDragPayload | null {
+  return parseResourceDragPayload(readDragData(dataTransfer));
+}
+
+/** One item or several; empty when any of them is malformed. */
+export function readResourceDragPayloads(dataTransfer: DataTransfer): ResourceDragPayload[] {
+  const data = readDragData(dataTransfer);
+  const payloads = (Array.isArray(data) ? data : [data]).map(parseResourceDragPayload);
+  return payloads.every((payload) => payload !== null) ? payloads : [];
+}
+
+function parseResourceDragPayload(parsed: unknown): ResourceDragPayload | null {
   if (typeof parsed !== "object" || parsed === null) {
     return null;
   }

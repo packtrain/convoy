@@ -5,8 +5,11 @@ import {
   dragHasFolderItemForProject,
   dragHasResourceForProject,
   dragHasTaskResourceForProject,
+  dragPrivateCounts,
   readResourceDragPayload,
+  readResourceDragPayloads,
   setResourceDragPayload,
+  setResourceDragPayloads,
 } from "./resource-drag";
 
 function createDataTransfer(): DataTransfer {
@@ -47,6 +50,38 @@ describe("resource drag payload", () => {
         name: "Plan",
       });
     }
+  });
+
+  // docs/specs/project-artifacts.md#several-at-once. Every other drag here carries one item.
+  test("several files and folders go to folders only, and a mixed drag is refused only where none fits", () => {
+    const file = (resourceId: string, extra = {}) => ({ kind: "artifact" as const, projectId: "project_1", resourceId, name: resourceId, folderId: null, ...extra });
+    const folder = { kind: "folder" as const, projectId: "project_1", resourceId: "folder_1", name: "Design", folderId: null, onlyInto: "team" as const };
+    const drag = (...payloads: Parameters<typeof setResourceDragPayloads>[1]) => {
+      const dataTransfer = createDataTransfer();
+      setResourceDragPayloads(dataTransfer, payloads);
+      return dataTransfer;
+    };
+    const mixed = [file("mine", { isPinned: true }), file("secret", { isPrivate: true }), file("theirs", { onlyInto: "team" }), folder];
+    const several = drag(...mixed);
+    expect(readResourceDragPayloads(several)).toEqual(mixed);
+    // Only what turns private counts: not what is private already, nor what can't go in.
+    expect(dragPrivateCounts(several)).toEqual({ files: 1, pinned: 1 });
+    for (const into of [null, { id: "folder_2", kind: "private" }, { id: "folder_2", kind: "team" }] as const) expect(dragHasFolderItemForProject(several, "project_1", into)).toBe(true);
+    expect(dragHasFolderItemForProject(several, "project_1", { id: "folder_1", kind: "team" })).toBe(false);
+    expect(dragHasFolderItemForProject(drag(mixed[2], folder), "project_1", { id: "folder_2", kind: "private" })).toBe(false);
+
+    // Tasks and the composer take one item, so they refuse it while it hovers and when it drops.
+    expect(dragHasArtifactForProject(several, "project_1")).toBe(false);
+    expect(dragHasTaskResourceForProject(several, "project_1")).toBe(false);
+    expect(readResourceDragPayload(several)).toBeNull();
+
+    const one = drag(mixed[0]);
+    expect(readResourceDragPayload(one)).toEqual(mixed[0]);
+    expect(readResourceDragPayloads(one)).toEqual([mixed[0]]);
+    expect(dragPrivateCounts(one)).toBeNull();
+    const malformed = createDataTransfer();
+    malformed.setData(RESOURCE_DRAG_MIME, JSON.stringify([mixed[0], { kind: "folder" }]));
+    expect(readResourceDragPayloads(malformed)).toEqual([]);
   });
 
   // docs/specs/project-artifacts.md#moving: each move target takes one direction, told apart on dragover.

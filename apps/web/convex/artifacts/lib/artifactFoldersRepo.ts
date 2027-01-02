@@ -84,17 +84,18 @@ export async function listArtifactFolderPath(ctx: Ctx, folder: Doc<"artifactFold
 
 /** The private artifacts in a folder that holds nothing else. Null when it holds a folder, a team artifact, or more than `limit`. */
 export async function listPrivateArtifactsOnlyIn(ctx: Ctx, { _id, projectId }: Doc<"artifactFolders">, limit: number): Promise<Doc<"artifacts">[] | null> {
-  const [folder, artifacts] = await Promise.all([
+  const inFolder = () => ctx.db.query("artifacts").withIndex("by_project_folder_visibility_updatedAt", (q) => q.eq("projectId", projectId).eq("folderId", _id));
+  // "team" sorts last, so one row settles the usual full folder without reading the rest.
+  const [folder, last] = await Promise.all([
     ctx.db
       .query("artifactFolders")
       .withIndex("by_project_parent_visibility_nameSortKey", (q) => q.eq("projectId", projectId).eq("parentId", _id))
       .first(),
-    ctx.db
-      .query("artifacts")
-      .withIndex("by_project_folder_visibility_updatedAt", (q) => q.eq("projectId", projectId).eq("folderId", _id))
-      .take(limit + 1),
+    inFolder().order("desc").first(),
   ]);
-  return folder || artifacts.length > limit || artifacts.some((artifact) => artifact.visibility !== "private") ? null : artifacts;
+  if (folder || (last && last.visibility !== "private")) return null;
+  const artifacts = last ? await inFolder().take(limit + 1) : [];
+  return artifacts.length > limit ? null : artifacts;
 }
 
 export async function insertArtifactFolder(

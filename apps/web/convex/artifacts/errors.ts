@@ -37,6 +37,7 @@ export const errors = {
   ARTIFACT_FOLDER_COLOR_INVALID: `Folder color must be one of ${EXTENDED_COLOR_PALETTE.join(", ")}`,
   // One message whatever it holds: a private artifact in it is hidden from everyone but its owner.
   ARTIFACT_FOLDER_NOT_EMPTY: "This folder isn't empty, so it can't be deleted. It can also hold private artifacts that only their owner sees",
+  artifactBatchSize: (max: number) => `Choose 1 to ${max} artifacts and folders at a time`,
   artifactFolderNameTooLong: (max: number) => `Folder name must be at most ${max} characters`,
   artifactFolderLimit: (max: number) => `At most ${max} folders fit in one place. Choose another folder`,
   artifactPinLimit: (max: number) => `A workspace can pin at most ${max} artifacts. Unpin one first`,

@@ -70,9 +70,14 @@ export async function requireWritableArtifact(ctx: MutationCtx, artifactId: Id<"
 /** Throws unless the folder exists for the caller, who may edit its project's artifacts (docs/specs/project-artifacts.md#folders). */
 export async function requireWritableArtifactFolder(ctx: MutationCtx, folderId: Id<"artifactFolders">, apiKey?: string) {
   const { user, principal } = await getAuthenticatedAccess(ctx, apiKey);
-  const folder = await ensure(getVisibleArtifactFolderById(ctx, folderId, user._id)).notNull(errors.ARTIFACT_FOLDER_NOT_FOUND);
+  return { user, ...(await requireWritableArtifactFolderAs(ctx, principal, folderId)) };
+}
+
+/** `requireWritableArtifactFolder` for a principal already resolved. */
+export async function requireWritableArtifactFolderAs(ctx: MutationCtx, principal: ProjectAccessPrincipal, folderId: Id<"artifactFolders">) {
+  const folder = await ensure(getVisibleArtifactFolderById(ctx, folderId, getPrincipalUserId(principal))).notNull(errors.ARTIFACT_FOLDER_NOT_FOUND);
   const { project } = await requireAuthorizedProject(ctx, principal, folder.projectId, ProjectPermission.TASK_UPDATE);
-  return { user, folder, project };
+  return { folder, project };
 }
 
 /** The folder a write puts something into: one the user can see, in this project. Callers have checked access to the project. */

@@ -8,7 +8,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { showConvexErrorToast } from "@/lib/errors";
-import { dragFitsFolderKind, dragHasArtifactForProject, dragHasFolderItemForProject, dragIsPinned, readResourceDragPayload, type ResourceDragPayload } from "@/lib/tasks/resource-drag";
+import { dragFitsFolderKind, dragHasArtifactForProject, dragHasFolderItemForProject, dragIsPinned, dragPrivateCounts, readResourceDragPayloads, type ResourceDragPayload } from "@/lib/tasks/resource-drag";
 import { folderLabel, useMoveToFolder, type FolderDestination } from "./use-move-to-folder";
 
 /** A folder also takes the project's own files and folders. */
@@ -21,8 +21,8 @@ const targetKey = (to: MoveTo) => (to === "project" ? to : "taskId" in to ? to.t
 /** What makes an element a drop target, from `useArtifactMoveDrops`. */
 export interface DropTarget {
   isOver: boolean;
-  /** Whether what is over it is pinned. */
-  isPinned: boolean;
+  /** What a private folder would do to what is over it: for several, how many files turn private and how many of them lose a pin. */
+  dragged: { isPinned: boolean; several: ReturnType<typeof dragPrivateCounts> };
   dropProps: Required<Pick<HTMLAttributes<HTMLElement>, "onDragOver" | "onDragLeave" | "onDrop">>;
 }
 
@@ -61,14 +61,14 @@ export function useArtifactMoveDrop({ projectId, to }: { projectId: string | und
  * a folder at once (docs/specs/project-artifacts.md#moving). Another `scope` or project discards an open confirm.
  * Without a `projectId` they accept nothing.
  */
-export function useArtifactMoveDrops({ projectId, scope }: { projectId: string | undefined; scope: string }) {
+export function useArtifactMoveDrops({ projectId, scope, onMoved }: { projectId: string | undefined; scope: string; onMoved?: (ids: string[]) => void }) {
   const [over, setOver] = useState<string | null>(null);
-  const [isPinned, setIsPinned] = useState(false);
+  const [dragged, setDragged] = useState<DropTarget["dragged"]>({ isPinned: false, several: null });
   const [pending, setPending] = useState<{ artifact: ResourceDragPayload; to: MoveTo; scope: string } | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
   const move = useMutation(api.artifacts.artifacts.moveTaskArtifact);
-  const moveToFolder = useMoveToFolder();
+  const moveToFolder = useMoveToFolder(onMoved);
   const fullScope = projectId === undefined ? null : `${projectId}:${scope}`;
   if (pending && pending.scope !== fullScope) {
     setPending(null);
@@ -88,7 +88,7 @@ export function useArtifactMoveDrops({ projectId, scope }: { projectId: string |
       ((isMovable(dataTransfer) && !refuses(dataTransfer)) || (folder !== null && !tasksOnly && dragHasFolderItemForProject(dataTransfer, projectId, into)));
     return {
       isOver: over === key,
-      isPinned,
+      dragged,
       dropProps: {
         onDragOver: (event: DragEvent<HTMLElement>) => {
           if (refuses(event.dataTransfer)) {
@@ -102,7 +102,9 @@ export function useArtifactMoveDrops({ projectId, scope }: { projectId: string |
           event.stopPropagation();
           event.dataTransfer.dropEffect = "move";
           setOver(key);
-          setIsPinned(dragIsPinned(event.dataTransfer));
+          const next = { isPinned: dragIsPinned(event.dataTransfer), several: dragPrivateCounts(event.dataTransfer) };
+          // Dragover repeats while the pointer rests, so the same drag keeps its state.
+          setDragged((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
         },
         onDragLeave: (event: DragEvent<HTMLElement>) => {
           if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
@@ -113,13 +115,15 @@ export function useArtifactMoveDrops({ projectId, scope }: { projectId: string |
           if (!accepts(event.dataTransfer)) return;
           event.preventDefault();
           event.stopPropagation();
-          const payload = readResourceDragPayload(event.dataTransfer);
-          if (!payload || payload.kind === "attachment" || payload.projectId !== projectId || fullScope === null) return;
-          if (folder && payload.taskId === undefined) {
-            const { kind, resourceId: id, name, folderId, isPrivate, isPinned } = payload;
-            void moveToFolder({ kind, id, name, folderId, isPrivate, isPinned }, folder);
-          } else if (payload.kind === "artifact") {
-            setPending({ artifact: payload, to, scope: fullScope });
+          const payloads = readResourceDragPayloads(event.dataTransfer);
+          if (payloads.length === 0 || payloads.some((payload) => payload.projectId !== projectId) || fullScope === null) return;
+          const items = payloads.flatMap(({ kind, resourceId: id, name, folderId, taskId }) =>
+            kind === "attachment" || taskId !== undefined ? [] : [{ kind, id, name, folderId }]
+          );
+          if (folder && items.length === payloads.length) {
+            void moveToFolder(items, folder);
+          } else if (payloads.length === 1 && payloads[0].kind === "artifact") {
+            setPending({ artifact: payloads[0], to, scope: fullScope });
             setIsOpen(true);
           }
         },

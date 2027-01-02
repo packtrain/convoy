@@ -1,16 +1,17 @@
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { deleteDocPresence, deleteSyncedDoc, readSyncedDoc } from "../../lib/collaboration/sync";
+import { deleteSyncedDoc, readSyncedDoc } from "../../lib/collaboration/sync";
 import { artifactContentCodec } from "../../lib/contracts/taskDescription";
 import type { Attribution } from "../../lib/contracts/attribution";
-import { listAllArtifactCommentsByArtifact } from "./artifactComments/artifactCommentsRepo";
+import { listAllArtifactCommentsByArtifact, listArtifactCommentsByArtifact } from "./artifactComments/artifactCommentsRepo";
 import { deleteArtifactPin, renameArtifactPin } from "./artifactPinsRepo";
 import {
+  deleteArtifactVersionsBatch,
   getLatestArtifactVersion,
   insertArtifactVersion,
   readClosedVersionContent,
   recordArtifactVersion,
-  scheduleArtifactVersionsDelete,
 } from "./artifactVersionsRepo";
 import {
   canHaveLiveDoc,
@@ -339,18 +340,30 @@ export async function readArtifactVersion(ctx: Ctx, artifact: Doc<"artifacts">, 
   return content === null ? null : { name: version.name, content };
 }
 
-/** Delete an artifact, cascading its content, versions, comments (roots and replies), pin and live doc. */
+/** Deletes an artifact and its pin. The rest follows in scheduled runs: together with other artifacts' it can't fit one transaction's reads. */
 export async function deleteArtifact(ctx: MutationCtx, artifact: Doc<"artifacts">): Promise<void> {
   await deleteArtifactPin(ctx, artifact._id);
-  await scheduleArtifactVersionsDelete(ctx, artifact._id);
-  for (const comment of await listAllArtifactCommentsByArtifact(ctx, artifact._id)) {
-    await ctx.db.delete("artifactComments", comment._id);
-  }
-  if (canHaveLiveDoc(artifact)) await deleteSyncedDoc(ctx, artifact._id);
-  else await deleteDocPresence(ctx, artifact._id);
-  const content = await getContentRow(ctx, artifact._id);
-  if (content) await ctx.db.delete("artifactContents", content._id);
   await ctx.db.delete("artifacts", artifact._id);
+  await scheduleArtifactRestDelete(ctx, artifact._id);
+}
+
+export async function scheduleArtifactRestDelete(ctx: MutationCtx, artifactId: Id<"artifacts">): Promise<void> {
+  await ctx.scheduler.runAfter(0, internal.artifacts.artifacts.deleteArtifactVersions, { artifactId });
+}
+
+// Comments and version bodies can each be near 1 MB, and a delete may count as a read too: 4 stay well under the 16 MiB limit.
+const REST_DELETE_BATCH_SIZE = 4;
+
+/** Deletes one kind of what a deleted artifact left per run: comments, then versions, then its live doc and content. True when nothing is left. */
+export async function deleteArtifactRestBatch(ctx: MutationCtx, artifactId: Id<"artifacts">): Promise<boolean> {
+  const comments = await listArtifactCommentsByArtifact(ctx, artifactId, REST_DELETE_BATCH_SIZE);
+  for (const comment of comments) await ctx.db.delete("artifactComments", comment._id);
+  if (comments.length > 0 || (await deleteArtifactVersionsBatch(ctx, artifactId, REST_DELETE_BATCH_SIZE)) > 0) return false;
+  // An artifact that never had a live doc can still have a presence room.
+  await deleteSyncedDoc(ctx, artifactId);
+  const content = await getContentRow(ctx, artifactId);
+  if (content) await ctx.db.delete("artifactContents", content._id);
+  return true;
 }
 
 /**

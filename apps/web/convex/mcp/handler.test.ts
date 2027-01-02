@@ -4962,6 +4962,8 @@ describe("handleMcpRequest artifact tools", () => {
     await call("update_artifact_folder", { folderId: "folder_2", color: null });
     await call("move_artifact_folder", { folderId: "folder_2", parentId: null });
     await call("delete_artifact_folder", { folderId: "folder_2" });
+    await call("move_artifact_folder", { folderIds: ["folder_2", "folder_3"], parentId: "folder_1" });
+    await call("delete_artifact_folder", { folderIds: ["folder_2"] });
     expect(runMutation.mock.calls).toEqual([
       [api.artifacts.artifactFolders.create, { projectId: "url_project_456", name: "Weekly", parentId: "folder_1", apiKey: "sk_user_test" }],
       [api.artifacts.artifactFolders.create, { projectId: "url_project_456", name: "Drafts", visibility: "private", color: "#3b82f6", apiKey: "sk_user_test" }],
@@ -4969,6 +4971,8 @@ describe("handleMcpRequest artifact tools", () => {
       [api.artifacts.artifactFolders.update, { folderId: "folder_2", color: null, apiKey: "sk_user_test" }],
       [api.artifacts.artifactFolders.move, { folderId: "folder_2", parentId: null, apiKey: "sk_user_test" }],
       [api.artifacts.artifactFolders.remove, { folderId: "folder_2", apiKey: "sk_user_test" }],
+      [api.artifacts.batch.move, { items: [{ kind: "folder", id: "folder_2" }, { kind: "folder", id: "folder_3" }], taskId: null, folderId: "folder_1", apiKey: "sk_user_test" }],
+      [api.artifacts.batch.remove, { items: [{ kind: "folder", id: "folder_2" }], apiKey: "sk_user_test" }],
     ]);
 
     runMutation.mockClear();
@@ -5529,6 +5533,31 @@ describe("handleMcpRequest artifact tools", () => {
     }
     runMutation.mockClear();
     expect((await call({}))?.error?.code).toBe(-32602);
+    expect(runMutation).not.toHaveBeenCalled();
+  });
+
+  // The tests above name one artifact and call its single mutation.
+  test("move_artifact and delete_artifact take up to 100 artifactIds in one call, and one of the two arguments", async () => {
+    const result = { moved: [{ kind: "artifact", id: "artifact_1" }], failed: [{ kind: "artifact", id: "artifact_2", error: "Artifact not found" }] };
+    const { ctx, runMutation } = createActionCtx(result);
+    const call = (name: string, args: Record<string, unknown>) =>
+      handleMcpRequest(ctx, "sk_user_test", { jsonrpc: "2.0", id: 23.89, method: "tools/call", params: { name, arguments: args } });
+    const artifactIds = ["artifact_1", "artifact_2"];
+    const items = artifactIds.map((id) => ({ kind: "artifact", id }));
+
+    const moved = await call("move_artifact", { artifactIds, folderId: "folder_1" });
+    expect(JSON.parse((moved?.result as { content: { text: string }[] }).content[0].text)).toEqual(result);
+    await call("delete_artifact", { artifactIds });
+    expect(runMutation.mock.calls).toEqual([
+      [api.artifacts.batch.move, { items, taskId: null, folderId: "folder_1", apiKey: "sk_user_test" }],
+      [api.artifacts.batch.remove, { items, apiKey: "sk_user_test" }],
+    ]);
+
+    runMutation.mockClear();
+    for (const args of [{}, { artifactId: "artifact_1", artifactIds }, { artifactIds: [] }, { artifactIds: ["not an artifact id!"] }, { artifactIds: Array.from({ length: 101 }, () => "artifact_1") }]) {
+      expect((await call("move_artifact", { ...args, taskId: null }))?.error?.code).toBe(-32602);
+      expect((await call("delete_artifact", args))?.error?.code).toBe(-32602);
+    }
     expect(runMutation).not.toHaveBeenCalled();
   });
 

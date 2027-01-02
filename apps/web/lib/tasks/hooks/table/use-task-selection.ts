@@ -316,7 +316,7 @@ export function useTaskSelection({ taskIds, onOpenDetails, openDetailsOnNameClic
   }, [handleSelection]);
 
   // Select row (for drag handle) - same selection logic, never opens details
-  const handleSelectRow = useCallback((e: React.MouseEvent, taskId: string) => {
+  const handleSelectRow = useCallback((e: Pick<React.MouseEvent, "metaKey" | "ctrlKey" | "shiftKey">, taskId: string) => {
     const isMeta = e.metaKey || e.ctrlKey;
     const isShift = e.shiftKey;
     handleSelection(taskId, isMeta, isShift);

@@ -1,6 +1,5 @@
 import { v } from "convex/values";
-import { mutation, query, type MutationCtx } from "../_generated/server";
-import type { Id } from "../_generated/dataModel";
+import { mutation, query } from "../_generated/server";
 import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { ensure } from "../lib/shared/ensure";
@@ -8,19 +7,15 @@ import { buildPatch, clearable, mapDefined } from "../lib/shared/patch";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { errors } from "./errors";
 import {
-  deleteArtifactFolder,
   getVisibleArtifactFolderById,
   insertArtifactFolder,
   listArtifactFolderPath,
-  listPrivateArtifactFolders,
-  listPrivateArtifactsOnlyIn,
-  listTeamArtifactFolders,
   listVisibleArtifactFolders,
-  moveArtifactFolder,
   normalizeArtifactFolderId,
   updateArtifactFolder,
   type ArtifactFolderPatch,
 } from "./lib/artifactFoldersRepo";
+import { MAX_FOLDERS_PER_PARENT, moveFolderTo, removeFolder, requireRoomForFolder } from "./lib/lifecycle";
 import { normalizeArtifactFolderName, validateArtifactFolderColor } from "./lib/normalize";
 import { requireArtifactFolderIn, requireWritableArtifactFolder } from "./lib/permissions";
 import {
@@ -29,15 +24,9 @@ import {
   artifactVisibilityValidator,
   toArtifactFolder,
   toArtifactFolderRef,
-  type ArtifactVisibility,
 } from "./lib/validators";
 
 // Folders of project artifacts (docs/specs/project-artifacts.md#folders).
-
-// Per visibility and owner, so a teammate's hidden private folders never count against anyone else.
-const MAX_FOLDERS_PER_PARENT = 200;
-// ponytail: a folder with more files of departed members stays undeletable; batch the move if that happens.
-const MAX_ABANDONED_ARTIFACTS = 200;
 
 /** The team's folders and the caller's private ones directly in `parentId` (the root without one), by name. Empty without access or for a bad ID. */
 export const list = query({
@@ -66,17 +55,6 @@ export const getPath = query({
     return (await listArtifactFolderPath(ctx, folder)).map(toArtifactFolderRef);
   },
 });
-
-async function requireRoomForFolder(
-  ctx: MutationCtx,
-  { projectId, parentId, visibility, userId }: { projectId: Id<"projects">; parentId?: Id<"artifactFolders">; visibility: ArtifactVisibility; userId: Id<"users"> }
-): Promise<void> {
-  const siblings =
-    visibility === "team"
-      ? await listTeamArtifactFolders(ctx, projectId, parentId, MAX_FOLDERS_PER_PARENT)
-      : await listPrivateArtifactFolders(ctx, projectId, parentId, userId, MAX_FOLDERS_PER_PARENT);
-  ensure(siblings.length < MAX_FOLDERS_PER_PARENT).isTrue(errors.artifactFolderLimit(MAX_FOLDERS_PER_PARENT));
-}
 
 /** Creates a folder in `parentId`, or at the root. Names can repeat. */
 export const create = mutation({
@@ -135,16 +113,8 @@ export const move = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, folder } = await requireWritableArtifactFolder(ctx, args.folderId, args.apiKey);
-    const from = folder.parentId ?? null;
-    if (args.expectedParentId !== undefined) ensure(from).eq(args.expectedParentId, errors.ARTIFACT_FOLDER_MOVED);
-    if (from === args.parentId) return null;
-    const parent = args.parentId ? await requireArtifactFolderIn(ctx, folder.projectId, args.parentId, user._id) : null;
-    if (parent) ensure(parent.visibility).eq(folder.visibility, errors.ARTIFACT_FOLDER_VISIBILITY);
-    const path = parent ? await listArtifactFolderPath(ctx, parent) : [];
-    ensure(path.some((above) => above._id === folder._id)).isFalse(errors.ARTIFACT_FOLDER_INTO_ITSELF);
-    await requireRoomForFolder(ctx, { projectId: folder.projectId, parentId: parent?._id, visibility: folder.visibility, userId: user._id });
-    await moveArtifactFolder(ctx, folder._id, parent?._id, user._id);
+    const caller = await getAuthenticatedAccess(ctx, args.apiKey);
+    await moveFolderTo(ctx, caller, args.folderId, args);
     return null;
   },
 });
@@ -154,12 +124,7 @@ export const remove = mutation({
   args: { folderId: v.id("artifactFolders"), apiKey: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { folder, project } = await requireWritableArtifactFolder(ctx, args.folderId, args.apiKey);
-    const artifacts = await ensure(listPrivateArtifactsOnlyIn(ctx, folder, MAX_ABANDONED_ARTIFACTS)).notNull(errors.ARTIFACT_FOLDER_NOT_EMPTY);
-    const owners = [...new Set(artifacts.map((artifact) => artifact.createdBy))];
-    const stillHere = await Promise.all(owners.map((owner) => hasProjectAccess(ctx, owner, project, ProjectPermission.TASK_VIEW)));
-    ensure(stillHere.includes(true)).isFalse(errors.ARTIFACT_FOLDER_NOT_EMPTY);
-    await deleteArtifactFolder(ctx, folder._id, artifacts);
+    await removeFolder(ctx, await getAuthenticatedAccess(ctx, args.apiKey), args.folderId);
     return null;
   },
 });

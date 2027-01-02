@@ -1,5 +1,7 @@
 import { api } from "../../../_generated/api";
+import type { Id } from "../../../_generated/dataModel";
 import { retryOnWriteConflict } from "../../../lib/collaboration/sync";
+import { ARTIFACT_BATCH_MAX } from "../../../lib/constants";
 import { should, throwInvalidParams } from "../../lib/should";
 import { resolveTaskIdOrRef } from "../../lib/tasks/resolution";
 import type { ToolHandler, ToolResult } from "../context";
@@ -179,6 +181,9 @@ export const handleReplaceInTaskArtifact: ToolHandler = async ({ ctx, apiKey, at
   return result;
 };
 
+const beArtifacts = (args: Record<string, unknown>) => should.beIdOrIds<"artifacts">(args, "artifactId", "artifactIds", ARTIFACT_BATCH_MAX);
+const toItems = (ids: Id<"artifacts">[]) => ids.map((id) => ({ kind: "artifact" as const, id }));
+
 export const handleMoveTaskArtifact: ToolHandler = async ({
   ctx,
   apiKey,
@@ -186,7 +191,7 @@ export const handleMoveTaskArtifact: ToolHandler = async ({
   args,
   getProjectId,
 }) => {
-  const artifactId = should.beId<"artifacts">(args, "artifactId");
+  const artifacts = beArtifacts(args);
   const folderId = should.beNullableId<"artifactFolders">(args, "folderId");
   // Null moves it to the project, and so does a folder (docs/specs/project-artifacts.md#mcp).
   const taskId =
@@ -194,20 +199,13 @@ export const handleMoveTaskArtifact: ToolHandler = async ({
       ? null
       : await resolveTaskIdOrRef(ctx, apiKey, should.beString(args, "taskId"), "taskId", getProjectId);
 
-  return ctx.runMutation(api.artifacts.artifacts.moveTaskArtifact, {
-    artifactId,
-    taskId,
-    ...(folderId !== undefined && { folderId }),
-    apiKey,
-    attributionToken,
-  });
+  const to = { taskId, ...(folderId !== undefined && { folderId }), apiKey, attributionToken };
+  if ("id" in artifacts) return ctx.runMutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId: artifacts.id, ...to });
+  return ctx.runMutation(api.artifacts.batch.move, { items: toItems(artifacts.ids), ...to });
 };
 
 export const handleDeleteTaskArtifact: ToolHandler = async ({ ctx, apiKey, attributionToken, args }) => {
-  const artifactId = should.beId<"artifacts">(args, "artifactId");
-  return ctx.runMutation(api.artifacts.artifacts.deleteTaskArtifact, {
-    artifactId,
-    apiKey,
-    attributionToken,
-  });
+  const artifacts = beArtifacts(args);
+  if ("id" in artifacts) return ctx.runMutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId: artifacts.id, apiKey, attributionToken });
+  return ctx.runMutation(api.artifacts.batch.remove, { items: toItems(artifacts.ids), apiKey, attributionToken });
 };

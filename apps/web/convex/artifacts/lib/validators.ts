@@ -1,4 +1,4 @@
-import { v, type Infer } from "convex/values";
+import { v, type Infer, type ObjectType } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
 import { attributionValidator } from "../../lib/contracts/attribution";
 
@@ -153,3 +153,40 @@ export const pinnedArtifactsEntryValidator = v.object({
 export function toPinnedArtifact({ artifactId, name, contentType }: Doc<"artifactPins">) {
   return { _id: artifactId, name, contentType };
 }
+
+/** What a move changed, enough to put the item back: its old place, and whether it lost its pin. */
+const artifactMovedFields = {
+  from: v.object({
+    taskId: v.union(v.id("tasks"), v.null()),
+    folderId: v.union(v.id("artifactFolders"), v.null()),
+    visibility: artifactVisibilityValidator,
+  }),
+  unpinned: v.boolean(),
+};
+export type ArtifactMoved = ObjectType<typeof artifactMovedFields>;
+
+const artifactKind = { kind: v.literal("artifact"), id: v.id("artifacts") };
+const folderKind = { kind: v.literal("folder"), id: v.id("artifactFolders") };
+/** The folder (null: the root) the caller saw it in; a move since then is rejected. */
+const expectedPlace = { expectedFolderId: v.optional(v.union(v.id("artifactFolders"), v.null())) };
+
+/** One item of a batch (docs/specs/project-artifacts.md#several-at-once). */
+export const artifactBatchItemValidator = v.union(v.object(artifactKind), v.object(folderKind));
+export type ArtifactBatchItem = Infer<typeof artifactBatchItemValidator>;
+export const artifactBatchMoveItemValidator = v.union(
+  v.object({ ...artifactKind, ...expectedPlace, expectedTaskId: v.optional(v.union(v.id("tasks"), v.null())) }),
+  v.object({ ...folderKind, ...expectedPlace })
+);
+export type ArtifactBatchMoveItem = Infer<typeof artifactBatchMoveItemValidator>;
+
+/** An item a batch left as it was, with the message its single call would have thrown. */
+const artifactBatchFailedValidator = v.array(v.union(v.object({ ...artifactKind, error: v.string() }), v.object({ ...folderKind, error: v.string() })));
+
+export const artifactBatchMoveResultValidator = v.object({
+  moved: v.array(v.union(v.object({ ...artifactKind, ...artifactMovedFields }), v.object({ ...folderKind, ...artifactMovedFields }))),
+  failed: artifactBatchFailedValidator,
+});
+export type ArtifactBatchMoveResult = Infer<typeof artifactBatchMoveResultValidator>;
+
+export const artifactBatchRemoveResultValidator = v.object({ removed: v.array(artifactBatchItemValidator), failed: artifactBatchFailedValidator });
+export type ArtifactBatchRemoveResult = Infer<typeof artifactBatchRemoveResultValidator>;

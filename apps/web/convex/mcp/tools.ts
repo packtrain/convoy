@@ -13,7 +13,7 @@ import {
 } from "./lib/tasks/lists/defaultView";
 import type { Status as TaskStatus } from "../../lib/tasks/status";
 import { ALL_TASK_STATUSES, CLOSED_TASK_STATUSES } from "../../lib/tasks/status-policy";
-import { DEFAULT_CLOSED_TASKS_LIMIT, MAX_CLOSED_TASKS_LIMIT } from "../lib/constants";
+import { ARTIFACT_BATCH_MAX, DEFAULT_CLOSED_TASKS_LIMIT, MAX_CLOSED_TASKS_LIMIT } from "../lib/constants";
 import { getBuiltInTaskTypeKeys } from "../../lib/tasks/task-types";
 import { LEGACY_ARTIFACT_TOOL_NAMES, type LegacyArtifactToolName } from "./lib/artifacts/constants";
 
@@ -206,6 +206,13 @@ export function getToolDefinitions(
     description:
       "Project ID. Optional if configured via ?project= URL parameter.",
   };
+  // Artifact and folder moves and deletes take one ID or several (docs/specs/project-artifacts.md#several-at-once).
+  const severalIds = (one: string, many: string) => ({
+    [one]: { type: "string", description: `One ID. Pass this or ${many}.` },
+    [many]: { type: "array", items: { type: "string" }, description: `Up to ${ARTIFACT_BATCH_MAX} IDs at once. Pass this or ${one}.` },
+  });
+  const severalResult = (many: string, done: string) =>
+    `With ${many}, what can't go stays and the rest goes through: returns {${done}, failed}, each failed one with its error.`;
   const promptScopeProperties = {
     scope: {
       type: "string",
@@ -2021,14 +2028,11 @@ export function getToolDefinitions(
     {
       name: "move_artifact",
       description:
-        `Move an artifact to another task in the same project, or to the project with taskId null${forPerson ? ", or into a project folder with folderId" : ""}. It keeps its ID and comments. Who sees it then depends on where it goes. Into a task: everyone in the project, a private one included.${forPerson ? " Into a private folder: only the user and their agents; it takes only the user's own artifacts and unpins them." : ""} To the project${forPerson ? "'s root or a team folder" : ""}: a task's artifact becomes Team, and a project artifact keeps its visibility.`,
+        `Move an artifact to another task in the same project, or to the project with taskId null${forPerson ? ", or into a project folder with folderId" : ""}. It keeps its ID and comments. Who sees it then depends on where it goes. Into a task: everyone in the project, a private one included.${forPerson ? " Into a private folder: only the user and their agents; it takes only the user's own artifacts and unpins them." : ""} To the project${forPerson ? "'s root or a team folder" : ""}: a task's artifact becomes Team, and a project artifact keeps its visibility. ${severalResult("artifactIds", "moved")}`,
       inputSchema: {
         type: "object",
         properties: {
-          artifactId: {
-            type: "string",
-            description: "The artifact ID to move",
-          },
+          ...severalIds("artifactId", "artifactIds"),
           taskId: {
             type: ["string", "null"],
             description: 'Target task ID or ref (e.g. "ABC-5") in the same project, or null to move it to the project',
@@ -2042,21 +2046,17 @@ export function getToolDefinitions(
           }),
           projectId: projectIdProperty,
         },
-        required: forPerson ? ["artifactId"] : ["artifactId", "taskId"],
+        required: forPerson ? [] : ["taskId"],
       },
     },
     {
       name: "delete_artifact",
-      description: "Delete an artifact",
+      description: `Delete an artifact. ${severalResult("artifactIds", "removed")}`,
       inputSchema: {
         type: "object",
         properties: {
-          artifactId: {
-            type: "string",
-            description: "The artifact ID to delete",
-          },
+          ...severalIds("artifactId", "artifactIds"),
         },
-        required: ["artifactId"],
       },
     },
     {
@@ -2110,25 +2110,26 @@ export function getToolDefinitions(
     },
     {
       name: "move_artifact_folder",
-      description: "Move an artifact folder, with everything in it, into another folder or to the project's root. Fails for the folder itself and the folders inside it, and for a team folder into a private one or the reverse: a folder keeps its visibility.",
+      description: "Move an artifact folder, with everything in it, into another folder or to the project's root. Fails for the folder itself and the folders inside it, and for a team folder into a private one or the reverse: a folder keeps its visibility. " +
+        severalResult("folderIds", "moved"),
       inputSchema: {
         type: "object",
         properties: {
-          folderId: { type: "string", description: "The folder ID to move" },
+          ...severalIds("folderId", "folderIds"),
           parentId: { type: ["string", "null"], description: "Folder ID to move it into, or null for the root" },
         },
-        required: ["folderId", "parentId"],
+        required: ["parentId"],
       },
     },
     {
       name: "delete_artifact_folder",
-      description: "Delete an empty artifact folder. Fails while it holds a folder or an artifact, including private ones you can't see. Private files of former members don't count: they move to the root, still private.",
+      description: "Delete an empty artifact folder. Fails while it holds a folder or an artifact, including private ones you can't see. Private files of former members don't count: they move to the root, still private. " +
+        `${severalResult("folderIds", "removed")} They go in the order given, so list inner folders first.`,
       inputSchema: {
         type: "object",
         properties: {
-          folderId: { type: "string", description: "The folder ID to delete" },
+          ...severalIds("folderId", "folderIds"),
         },
-        required: ["folderId"],
       },
     },
     {

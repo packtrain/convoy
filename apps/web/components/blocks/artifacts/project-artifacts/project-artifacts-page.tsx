@@ -10,7 +10,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { NoAccess } from "@/components/blocks/no-access";
 import { NotFoundState } from "@/components/blocks/not-found-state";
-import { MoveToFolderDialog, useArtifactMoveDrops } from "@/components/blocks/artifacts/artifact-move";
+import { MoveToFolderDialog, useArtifactMoveDrops, type PickerItem } from "@/components/blocks/artifacts/artifact-move";
 import {
   SheetMenu,
   SheetMenuLabel,
@@ -37,20 +37,25 @@ import { useLastResolvedValue } from "@/hooks/react/use-last-resolved-value";
 import { useAppAuth, useAppConvexAuth } from "@/lib/auth/hooks";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { artifactNameFromFile, getArtifactFileContentType } from "@/lib/artifacts/hooks/use-task-artifacts";
+import type { ArtifactBatchItem } from "@/convex/artifacts/lib/validators";
+import { errors as artifactErrors } from "@/convex/artifacts/errors";
+import { ARTIFACT_BATCH_MAX } from "@/convex/lib/constants";
 import { useArtifactOnlyInto } from "@/lib/artifacts/hooks/use-artifact-only-into";
 import { useProjectArtifactPins, type ArtifactPin } from "@/lib/artifacts/hooks/use-artifact-pin";
 import { readLocalString, writeLocalString } from "@/lib/browser/local-storage";
-import { setResourceDragPayload, type ResourceDragPayload } from "@/lib/tasks/resource-drag";
+import { setResourceDragPayloads } from "@/lib/tasks/resource-drag";
 import { showConvexErrorToast } from "@/lib/errors";
 import { formatCompactRelativeTime } from "@/lib/format-relative-time";
 import { AppLink, appRoute, href, useNavigation, useRouteParams } from "@/lib/navigation";
 import { folderDistinctions } from "@/lib/artifacts/naming";
 import { copyArtifactLink } from "@/lib/artifacts/share-link";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { DeleteArtifactDialog } from "@/components/blocks/artifacts/delete-artifact-dialog";
 import { FolderIcon } from "@/components/blocks/artifacts/folder-icon";
 import { copyId, FolderBreadcrumb, FolderDialog, FolderItem, HOVER_ONLY, PrivateLock, type ArtifactFolder, type DragProps, type FolderDialogTarget } from "./artifact-folders";
+import { ArtifactSelectionToolbar, DeleteSelectionDialog, iconUnderCheckbox, ItemCheckbox, SELECTED_ITEM, selectLinkProps, SelectMenuItem, setSelectionDragImage, useArtifactSelection, type ItemSelect } from "./artifact-selection";
 
 const PAGE_SIZE = 40;
 const CARD_GRID = "grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3";
@@ -86,6 +91,8 @@ type Owner = keyof typeof OWNERS;
 const readLayout = (): Layout => (readLocalString(LAYOUT_STORAGE_KEY) === "list" ? "list" : "grid");
 
 type ArtifactSummary = FunctionReturnType<typeof api.artifacts.artifacts.listProjectArtifacts>["page"][number];
+
+const toFolderMove = ({ _id, name, parentId, visibility }: ArtifactFolder): PickerItem => ({ kind: "folder", id: _id, name, folderId: parentId ?? null, onlyInto: visibility });
 
 const toDestination = ({ _id, name, visibility }: Pick<ArtifactFolder, "_id" | "name" | "visibility">) => ({ folderId: _id, folderName: name, isPrivate: visibility === "private" });
 
@@ -169,7 +176,8 @@ export function ProjectArtifactsPage() {
   const folderParam = new URLSearchParams(navigation.location.search).get("folder");
   const [deleteTarget, setDeleteTarget] = useState<ArtifactSummary | null>(null);
   const [folderDialog, setFolderDialog] = useState<FolderDialogTarget | null>(null);
-  const [moveTarget, setMoveTarget] = useState<ComponentProps<typeof MoveToFolderDialog>["item"] | null>(null);
+  const [moveTarget, setMoveTarget] = useState<PickerItem[] | null>(null);
+  const [deleteSelection, setDeleteSelection] = useState<ComponentProps<typeof DeleteSelectionDialog>["items"] | null>(null);
   const [shownFolder, setShownFolder] = useState(folderParam);
   if (shownFolder !== folderParam) {
     setShownFolder(folderParam);
@@ -178,6 +186,7 @@ export function ProjectArtifactsPage() {
     setFolderDialog(null);
     setDeleteTarget(null);
     setMoveTarget(null);
+    setDeleteSelection(null);
   }
   // By viewer: the cache can outlive a sign-out, and it holds private folders and files.
   const projectCacheKey = projectId && userId ? `${userId}:${projectId}` : null;
@@ -241,13 +250,16 @@ export function ProjectArtifactsPage() {
   const isMobile = useIsMobile();
   const [isCreating, setIsCreating] = useState(false);
   const itemIds = [...(search ? [] : (folders ?? [])), ...(shown ?? [])].map((item) => item._id);
+  // Members move, delete and select files and folders on the page (docs/specs/project-artifacts.md#moving).
+  const canMove = projectId !== undefined && readOnlyReason === null;
   const { onFocusCapture, onFolderCreated } = useFocusAfterRemoval({
     // The empty folder's New folder button counts as an item: it leaves when the first folder arrives.
     ids: itemIds.length > 0 ? itemIds : [EMPTY_ITEM_ID],
     scope: [folderCacheKey, search, type, owner].join(),
-    isDialogOpen: moveTarget !== null || folderDialog !== null || deleteTarget !== null,
+    isDialogOpen: moveTarget !== null || folderDialog !== null || deleteTarget !== null || deleteSelection !== null,
     fallback: searchRef,
   });
+  const selection = useArtifactSelection({ itemIds, isLoading: folders === undefined || shown === undefined || isPending, scope: folderParam ?? "", enabled: canMove, onDelete: () => deleteSelected() });
   // Viewers get no create actions (docs/specs/read-only-viewer-ux.md); while the role loads they show disabled.
   const showCreate = myRole === undefined || readOnlyReason === null;
   const canCreate = projectId !== undefined && readOnlyReason === null && !isCreating && (folderParam === null || folderId !== undefined);
@@ -273,20 +285,49 @@ export function ProjectArtifactsPage() {
     if (!file || !contentType) return;
     await create(async () => ({ name: artifactNameFromFile(file), content: await file.text(), contentType }), `Could not upload "${file.name}"`);
   };
-  // Members move files and folders on the page, and artifacts between it and a task's Resources (docs/specs/project-artifacts.md#moving).
-  const canMove = projectId !== undefined && readOnlyReason === null;
-  const moveDrops = useArtifactMoveDrops({ projectId: canMove ? projectId : undefined, scope: folderParam ?? "" });
+  const moveDrops = useArtifactMoveDrops({ projectId: canMove ? projectId : undefined, scope: folderParam ?? "", onMoved: selection.deselect });
   // The page itself takes a task's artifacts, into the open folder; its own files and folders go onto a folder or a breadcrumb.
   const pageDrop =
     folderParam === null ? moveDrops.dropTarget("project") : openFolder ? moveDrops.dropTarget(toDestination(openFolder), { tasksOnly: true }) : null;
   const pinFor = useProjectArtifactPins(projectId, { canEdit: canMove });
   const onlyInto = useArtifactOnlyInto();
-  const dragProps = (payload: Omit<ResourceDragPayload, "projectId">): DragProps =>
+  const toFileMove = (artifact: ArtifactSummary): PickerItem => ({
+    kind: "artifact",
+    id: artifact._id,
+    name: artifact.name,
+    folderId: artifact.folderId ?? null,
+    isPrivate: artifact.visibility === "private",
+    ...(pinFor?.(artifact)?.isPinned && { isPinned: true }),
+    ...onlyInto(artifact),
+  });
+  // Search results are files only.
+  const shownFolders = search ? [] : folders;
+  const shownItems = () => [...(shownFolders ?? []).map(toFolderMove), ...(shown ?? []).map(toFileMove)];
+  const selectedItems = () => shownItems().filter((item) => selection.isSelected(item.id));
+  const isTooMany = (items: PickerItem[]) => {
+    if (items.length <= ARTIFACT_BATCH_MAX) return false;
+    toast.error(artifactErrors.artifactBatchSize(ARTIFACT_BATCH_MAX));
+    return true;
+  };
+  // The picker keeps the folder each item was seen in, for the stale check; what it says about pins and privacy is live.
+  const asShownNow = (items: PickerItem[]) => {
+    const now = new Map(shownItems().map((item) => [item.id, item]));
+    return items.map((item) => ({ ...(now.get(item.id) ?? item), folderId: item.folderId }));
+  };
+  const deleteSelected = () => {
+    const items = selectedItems();
+    if (!isTooMany(items)) setDeleteSelection(items.map(({ kind, id }) => ({ kind, id }) as ArtifactBatchItem));
+  };
+  // An item outside the selection drags alone and leaves the selection as it is.
+  const dragProps = (item: PickerItem): DragProps =>
     canMove
       ? {
           draggable: true,
           onDragStart: (event) => {
-            setResourceDragPayload(event.dataTransfer, { ...payload, projectId });
+            const items = selection.isSelected(item.id) ? selectedItems() : [item];
+            if (isTooMany(items)) return event.preventDefault();
+            setResourceDragPayloads(event.dataTransfer, items.map(({ id, ...rest }) => ({ ...rest, resourceId: id, projectId })));
+            if (items.length > 1) setSelectionDragImage(event, items.length);
             event.dataTransfer.effectAllowed = "move";
           },
         }
@@ -325,8 +366,6 @@ export function ProjectArtifactsPage() {
   };
   const createFolder = () => projectId && setFolderDialog({ kind: "create", projectId, parentId: folderId, visibility: isPrivateFolder ? "private" : "team" });
   const createDocument = () => void create(async () => ({ name: "Untitled" }), "Could not create the document");
-  // Search results are files only.
-  const shownFolders = search ? [] : folders;
   const distinctions = folderDistinctions(shownFolders ?? []);
   const folderItem = (folder: ArtifactFolder) => (
     <FolderItem
@@ -336,8 +375,9 @@ export function ProjectArtifactsPage() {
       layout={layout}
       link={appRoute.projectArtifacts(organizationSlug, projectAlias, folder._id)}
       drop={moveDrops.dropTarget({ ...toDestination(folder), distinction: distinctions.get(folder._id) })}
-      dragProps={dragProps({ kind: "folder", resourceId: folder._id, name: folder.name, folderId: folder.parentId ?? null, onlyInto: folder.visibility })}
-      onMove={canMove ? () => setMoveTarget({ kind: "folder", id: folder._id, name: folder.name, folderId: folder.parentId ?? null, onlyInto: folder.visibility }) : null}
+      dragProps={dragProps(toFolderMove(folder))}
+      select={selection.forItem(folder._id)}
+      onMove={canMove ? () => setMoveTarget([toFolderMove(folder)]) : null}
       onEdit={canMove ? () => setFolderDialog({ kind: "edit", folder }) : null}
       onDelete={canMove ? () => setFolderDialog({ kind: "delete", folder }) : null}
     />
@@ -345,29 +385,19 @@ export function ProjectArtifactsPage() {
   const isLoadingFiles = shownFolders === undefined || shown === undefined || (isPending && shown.length === 0);
   const folderItems = (shownFolders ?? []).map(folderItem);
   const FileItem = layout === "grid" ? ArtifactCard : ArtifactRow;
-  const fileItems = (isLoadingFiles ? [] : shown).map((artifact) => {
-    const pin = pinFor?.(artifact) ?? null;
-    const moving = {
-      kind: "artifact" as const,
-      name: artifact.name,
-      folderId: artifact.folderId ?? null,
-      isPrivate: artifact.visibility === "private",
-      ...(pin?.isPinned && { isPinned: true }),
-      ...onlyInto(artifact),
-    };
-    return (
-      <FileItem
-        key={artifact._id}
-        artifact={artifact}
-        location={found && (artifact.folderName ?? "Artifacts")}
-        pin={pin}
-        onMove={canMove ? () => setMoveTarget({ ...moving, id: artifact._id }) : null}
-        onDelete={canMove ? () => setDeleteTarget(artifact) : null}
-        href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)}
-        dragProps={dragProps({ ...moving, resourceId: artifact._id })}
-      />
-    );
-  });
+  const fileItems = (isLoadingFiles ? [] : shown).map((artifact) => (
+    <FileItem
+      key={artifact._id}
+      artifact={artifact}
+      location={found && (artifact.folderName ?? "Artifacts")}
+      pin={pinFor?.(artifact) ?? null}
+      select={selection.forItem(artifact._id)}
+      onMove={canMove ? () => setMoveTarget([toFileMove(artifact)]) : null}
+      onDelete={canMove ? () => setDeleteTarget(artifact) : null}
+      href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)}
+      dragProps={dragProps(toFileMove(artifact))}
+    />
+  ));
   const emptyCopy = isFiltered
     ? { title: "No artifacts match", description: "Try another name, type, or owner." }
     : folderParam
@@ -393,7 +423,7 @@ export function ProjectArtifactsPage() {
         )}
       </header>
       <div className="flex flex-1 flex-col overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-5 py-6 max-md:pb-(--mobile-nav-clearance) md:px-8">
+        <div className={cn("mx-auto flex w-full max-w-6xl flex-1 flex-col px-5 py-6 max-md:pb-(--mobile-nav-clearance) md:px-8", selection.isSelecting && "max-md:pb-[calc(var(--mobile-nav-clearance)+4rem)] md:pb-24")}>
           <div className="@container mb-4">
             <div className="flex items-center gap-2">
               <SearchInput
@@ -508,8 +538,12 @@ export function ProjectArtifactsPage() {
           ) : null}
           <div ref={sentinelRef} className="h-px" />
           <DeleteArtifactDialog artifact={deleteTarget} onOpenChange={() => setDeleteTarget(null)} />
+          {deleteSelection ? <DeleteSelectionDialog items={deleteSelection} onDeleted={selection.deselect} onClose={() => setDeleteSelection((current) => (current === deleteSelection ? null : current))} /> : null}
+          {selection.isSelecting ? (
+            <ArtifactSelectionToolbar count={selectedItems().length} onMove={() => setMoveTarget(selectedItems())} onDelete={deleteSelected} onClear={selection.clear} />
+          ) : null}
           {moveTarget && projectId ? (
-            <MoveToFolderDialog projectId={projectId} item={moveTarget} onClose={() => setMoveTarget((current) => (current === moveTarget ? null : current))} />
+            <MoveToFolderDialog projectId={projectId} items={asShownNow(moveTarget)} onMoved={selection.deselect} onClose={() => setMoveTarget((current) => (current === moveTarget ? null : current))} />
           ) : null}
           {folderDialog ? <FolderDialog target={folderDialog} onCreated={onFolderCreated} onClose={() => setFolderDialog((current) => (current === folderDialog ? null : current))} /> : null}
           {status === "LoadingMore" && !isPending ? <ArtifactsSkeleton layout={layout} count={layout === "grid" ? 6 : 3} className="mt-3" /> : null}
@@ -629,6 +663,7 @@ type ItemProps = {
   location: string | undefined;
   /** Null for viewers, task artifacts and private ones (docs/specs/project-artifacts.md#pins). */
   pin: ArtifactPin | null;
+  select: ItemSelect | null;
   /** Move and Delete are null for viewers. */
   onMove: (() => void) | null;
   onDelete: (() => void) | null;
@@ -648,6 +683,7 @@ function ArtifactActions({
   artifact,
   link,
   pin,
+  select,
   onMove,
   onDelete,
   time,
@@ -656,6 +692,7 @@ function ArtifactActions({
   artifact: ArtifactSummary;
   link: ItemProps["href"];
   pin: ArtifactPin | null;
+  select: ItemSelect | null;
   onMove: (() => void) | null;
   onDelete: (() => void) | null;
   time?: number;
@@ -699,6 +736,7 @@ function ArtifactActions({
           </DropdownMenuTrigger>
         </span>
         <DropdownMenuContent align="end" className="w-48">
+          <SelectMenuItem select={select} />
           {pin ? (
             <DropdownMenuItem onSelect={pin.toggle}>
               <PinIcon /> {pin.label}
@@ -741,18 +779,22 @@ function ItemLocation({ name, color, className }: { name: string | undefined; co
 }
 
 /** A card, clickable anywhere: name, "Updated …", and the preview fading out. */
-function ArtifactCard({ artifact, location, pin, onMove, onDelete, dragProps, href }: ItemProps) {
+function ArtifactCard({ artifact, location, pin, select, onMove, onDelete, dragProps, href }: ItemProps) {
   return (
     <div data-item-id={artifact._id} className="group relative">
       <AppLink
         href={href}
         {...dragProps}
+        {...selectLinkProps(select)}
         // The explicit label overrides the badge's text, so it carries the type itself.
         aria-label={[artifact.name, TYPE_NAMES[artifact.contentType], artifact.visibility === "private" && "private", location !== undefined && `in ${location}`].filter(Boolean).join(", ")}
-        className="flex h-44 flex-col rounded-xl border edge-quiet bg-card p-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className={cn(
+          "flex h-44 flex-col rounded-xl border edge-quiet bg-card p-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          select?.isSelected && SELECTED_ITEM.grid
+        )}
       >
         <span className="flex items-center gap-1.5">
-          <ArtifactIcon contentType={artifact.contentType} />
+          <ArtifactIcon contentType={artifact.contentType} className={iconUnderCheckbox(select) || undefined} />
           <TypeBadge contentType={artifact.contentType} />
           <PrivateLock visibility={artifact.visibility} />
         </span>
@@ -765,21 +807,26 @@ function ArtifactCard({ artifact, location, pin, onMove, onDelete, dragProps, hr
           <p className="mt-2.5 min-h-0 flex-1 overflow-hidden text-xs whitespace-pre-line text-muted-foreground mask-b-from-60%">{artifact.preview}</p>
         ) : null}
       </AppLink>
-      <ArtifactActions artifact={artifact} link={href} pin={pin} onMove={onMove} onDelete={onDelete} className="absolute top-2 right-2" />
+      <ItemCheckbox select={select} label={artifact.name} className="top-[15px] left-[15px]" />
+      <ArtifactActions artifact={artifact} link={href} pin={pin} select={select} onMove={onMove} onDelete={onDelete} className="absolute top-2 right-2" />
     </div>
   );
 }
 
-function ArtifactRow({ artifact, location, pin, onMove, onDelete, dragProps, href }: ItemProps) {
+function ArtifactRow({ artifact, location, pin, select, onMove, onDelete, dragProps, href }: ItemProps) {
   return (
-    <div data-item-id={artifact._id} className="group relative transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50">
+    <div
+      data-item-id={artifact._id}
+      className={cn("group relative transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50", select?.isSelected && SELECTED_ITEM.list)}
+    >
       {/* The right padding keeps the name clear of the actions and time. */}
       <AppLink
         href={href}
         {...dragProps}
+        {...selectLinkProps(select)}
         className="flex items-center gap-3 py-3 pr-20 pl-4"
       >
-        <ArtifactIcon contentType={artifact.contentType} />
+        <ArtifactIcon contentType={artifact.contentType} className={iconUnderCheckbox(select) || undefined} />
         {/* On phones the folder goes under the name, which needs the width. */}
         <span className="flex min-w-0 flex-1 flex-col gap-x-2 sm:flex-row sm:items-center">
           <span className="flex min-w-0 items-center gap-1.5">
@@ -790,7 +837,8 @@ function ArtifactRow({ artifact, location, pin, onMove, onDelete, dragProps, hre
           <ItemLocation name={location} color={artifact.folderColor} className="sm:max-w-48 sm:shrink-0" />
         </span>
       </AppLink>
-      <ArtifactActions artifact={artifact} link={href} pin={pin} onMove={onMove} onDelete={onDelete} time={artifact.updatedAt} className="absolute top-1/2 right-3 -translate-y-1/2" />
+      <ItemCheckbox select={select} label={artifact.name} className="top-1/2 left-4 -translate-y-1/2" />
+      <ArtifactActions artifact={artifact} link={href} pin={pin} select={select} onMove={onMove} onDelete={onDelete} time={artifact.updatedAt} className="absolute top-1/2 right-3 -translate-y-1/2" />
     </div>
   );
 }

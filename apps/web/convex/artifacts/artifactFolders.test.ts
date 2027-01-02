@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { createTestContext } from "../../convex-testing";
@@ -9,8 +9,8 @@ import { errors } from "./errors";
 const { artifactFolders, artifacts } = api.artifacts;
 const firstPage = { numItems: 20, cursor: null };
 
-async function setup() {
-  const ctx = createTestContext();
+async function setup(options?: Parameters<typeof createTestContext>[0]) {
+  const ctx = createTestContext(options);
   const base = await ctx.setupProject();
   const { org, project } = base;
   const member = await ctx.user();
@@ -518,5 +518,186 @@ describe("private artifact folders", () => {
     await expect(asMember.mutation(artifacts.moveTaskArtifact, { artifactId: theirs, taskId: null, folderId: mine })).rejects.toThrow(errors.ARTIFACT_FOLDER_OWNER_ONLY);
     expect(await read(theirs)).toMatchObject({ taskId: task._id });
     expect((await t.run((run) => run.db.get("tasks", task._id)))?.artifactCount).toBe(2);
+  });
+});
+
+// docs/specs/project-artifacts.md#several-at-once. The tests above move and delete one item per call, where a failed check throws.
+describe("several artifacts and folders at once", () => {
+  const { batch } = api.artifacts;
+  const artifact = (id: Id<"artifacts">, expectedFolderId?: Id<"artifactFolders"> | null) => ({ kind: "artifact" as const, id, expectedFolderId });
+  const folderItem = (id: Id<"artifactFolders">, expectedFolderId?: Id<"artifactFolders"> | null) => ({ kind: "folder" as const, id, expectedFolderId });
+
+  async function setupBatch(options?: Parameters<typeof createTestContext>[0]) {
+    const base = await setup(options);
+    const { asUser, asMember, projectId, t } = base;
+    const create = (name: string, args: { folderId?: Id<"artifactFolders">; taskId?: Id<"tasks"> } = {}, as = asMember) =>
+      as.mutation(artifacts.createTaskArtifact, { ...(!args.folderId && !args.taskId && { projectId }), name, ...args });
+    const read = (id: Id<"artifacts">) => t.run((run) => run.db.get("artifacts", id));
+    const readFolder = (id: Id<"artifactFolders">) => t.run((run) => run.db.get("artifactFolders", id));
+    return { ...base, create, read, readFolder, asUser };
+  }
+
+  test("a mixed move reports each old place and lost pin, and leaves only what its own check refuses", async () => {
+    const { asUser, asMember, projectId, folder, create, read, readFolder } = await setupBatch();
+    const design = await folder("Design");
+    const mine = await asMember.mutation(artifactFolders.create, { projectId, name: "Mine", visibility: "private" });
+    const notes = await asMember.mutation(artifactFolders.create, { projectId, name: "Notes", visibility: "private" });
+    const pinned = await create("Pinned");
+    await asMember.mutation(artifacts.pinArtifact, { artifactId: pinned });
+    const nested = await create("Nested", { folderId: design });
+    const theirs = await create("Theirs", {}, asUser);
+    const moved = await create("Moved", { folderId: design });
+    const gone = await create("Gone");
+    await asMember.mutation(artifacts.deleteTaskArtifact, { artifactId: gone });
+
+    const result = await asMember.mutation(batch.move, {
+      // The same item twice counts once.
+      items: [artifact(pinned, null), artifact(pinned, null), folderItem(design), artifact(theirs), artifact(moved, null), artifact(gone), artifact(nested, design), folderItem(notes, null), folderItem(mine)],
+      taskId: null,
+      folderId: mine,
+    });
+    expect(result).toEqual({
+      moved: [
+        { kind: "artifact", id: pinned, from: { taskId: null, folderId: null, visibility: "team" }, unpinned: true },
+        { kind: "artifact", id: nested, from: { taskId: null, folderId: design, visibility: "team" }, unpinned: false },
+        { kind: "folder", id: notes, from: { taskId: null, folderId: null, visibility: "private" }, unpinned: false },
+      ],
+      failed: [
+        { kind: "folder", id: design, error: errors.ARTIFACT_FOLDER_VISIBILITY },
+        { kind: "artifact", id: theirs, error: errors.ARTIFACT_FOLDER_OWNER_ONLY },
+        { kind: "artifact", id: moved, error: errors.ARTIFACT_MOVED },
+        { kind: "artifact", id: gone, error: errors.ARTIFACT_NOT_FOUND },
+        { kind: "folder", id: mine, error: errors.ARTIFACT_FOLDER_INTO_ITSELF },
+      ],
+    });
+    for (const id of [pinned, nested]) expect(await read(id)).toMatchObject({ folderId: mine, visibility: "private" });
+    expect(await readFolder(notes)).toMatchObject({ parentId: mine });
+    expect(await read(moved)).toMatchObject({ folderId: design, visibility: "team" });
+    expect(await read(theirs)).not.toHaveProperty("folderId");
+
+    // Already there is no failure and changes nothing.
+    const before = await readFolder(notes);
+    expect(await asMember.mutation(batch.move, { items: [artifact(pinned), folderItem(notes)], taskId: null, folderId: mine })).toMatchObject({ moved: [{ id: pinned }, { id: notes }], failed: [] });
+    expect(await readFolder(notes)).toEqual(before);
+  });
+
+  test("files sharing a task keep its counter right, out, onto another task and deleted; a folder never goes on a task", async () => {
+    const { ctx, user, asUser, projectId, folder, create, t } = await setupBatch();
+    const source = await ctx.task(projectId, user._id);
+    const target = await ctx.task(projectId, user._id);
+    const files = [];
+    for (const name of ["A", "B", "C", "D", "E"]) files.push(await create(name, { taskId: source._id }, asUser));
+    const design = await folder("Design");
+    const counts = () => t.run(async (run) => [(await run.db.get("tasks", source._id))?.artifactCount, (await run.db.get("tasks", target._id))?.artifactCount]);
+    const [a, b, c, d, e] = files.map((id) => artifact(id));
+
+    expect(await asUser.mutation(batch.move, { items: [a, b, folderItem(design)], taskId: target._id })).toMatchObject({
+      moved: [{ from: { taskId: source._id, folderId: null } }, { from: { taskId: source._id } }],
+      failed: [{ id: design, error: errors.ARTIFACT_FOLDER_PROJECT_ONLY }],
+    });
+    expect(await counts()).toEqual([3, 2]);
+    // Seen in the project, while it is on a task.
+    expect(await asUser.mutation(batch.move, { items: [{ ...c, expectedTaskId: null }, d], taskId: null, folderId: design })).toMatchObject({
+      moved: [{ id: files[3] }],
+      failed: [{ id: files[2], error: errors.ARTIFACT_MOVED }],
+    });
+    expect(await counts()).toEqual([2, 2]);
+    await asUser.mutation(batch.remove, { items: [{ kind: "artifact", id: c.id }, { kind: "artifact", id: e.id }, { kind: "artifact", id: a.id }] });
+    expect(await counts()).toEqual([0, 1]);
+  });
+
+  test("a mixed delete empties a folder in order, keeps one that isn't empty, and names nothing hidden", async () => {
+    const { asUser, asMember, folder, create, t } = await setupBatch();
+    const parent = await folder("Parent");
+    const child = await folder("Child", parent);
+    const full = await folder("Full");
+    await asMember.mutation(artifacts.createTaskArtifact, { folderId: full, name: "Secret", visibility: "private" });
+    const inChild = await create("In child", { folderId: child });
+    const items = [{ kind: "folder" as const, id: full }, { kind: "artifact" as const, id: inChild }, { kind: "folder" as const, id: child }, { kind: "folder" as const, id: parent }];
+    expect(await asUser.mutation(batch.remove, { items })).toEqual({ removed: items.slice(1), failed: [{ kind: "folder", id: full, error: errors.ARTIFACT_FOLDER_NOT_EMPTY }] });
+    expect((await t.run((run) => run.db.query("artifactFolders").collect())).map((row) => row._id)).toEqual([full]);
+  });
+
+  test("takes 1 to 100 items, fills a place to its limit, and lets a viewer change nothing", async () => {
+    const { asUser, asViewer, folder, create, readFolder, read, t } = await setupBatch();
+    const target = await folder("Target");
+    const first = await folder("First");
+    const second = await folder("Second");
+    const file = await create("Spec");
+    for (const items of [[], Array.from({ length: 101 }, () => artifact(file))]) {
+      await expect(asUser.mutation(batch.move, { items, taskId: null, folderId: target })).rejects.toThrow("Choose 1 to 100");
+      await expect(asUser.mutation(batch.remove, { items: items.map(({ kind, id }) => ({ kind, id })) })).rejects.toThrow("Choose 1 to 100");
+    }
+    const denied = { failed: [{ id: first, error: "Permission denied: task:update" }, { id: file, error: "Permission denied: task:update" }] };
+    expect(await asViewer.mutation(batch.move, { items: [folderItem(first), artifact(file)], taskId: null, folderId: target })).toMatchObject({ moved: [], ...denied });
+    expect(await asViewer.mutation(batch.remove, { items: [{ kind: "folder", id: first }, { kind: "artifact", id: file }] })).toMatchObject({ removed: [], ...denied });
+    expect(await read(file)).not.toHaveProperty("folderId");
+
+    await t.run(async (run) => {
+      const { _id, _creationTime, ...row } = (await run.db.get("artifactFolders", target))!;
+      void _id;
+      void _creationTime;
+      for (let index = 0; index < 199; index++) await run.db.insert("artifactFolders", { ...row, parentId: target });
+    });
+    expect(await asUser.mutation(batch.move, { items: [folderItem(first), folderItem(second)], taskId: null, folderId: target })).toMatchObject({
+      moved: [{ id: first }],
+      failed: [{ id: second, error: errors.artifactFolderLimit(200) }],
+    });
+    expect(await readFolder(second)).not.toHaveProperty("parentId");
+  });
+
+  // The mixed cases above hold only items of one project.
+  test("an item in a project the caller can't reach counts as not there, and the rest goes through", async () => {
+    const { ctx, user, org, asUser, asMember, projectId, folder, create, read, readFolder, t } = await setupBatch();
+    const other = await ctx.project(org._id, user._id);
+    const hidden = await asUser.mutation(artifacts.createTaskArtifact, { projectId: other._id, name: "Hidden" });
+    const hiddenFolder = await asUser.mutation(artifactFolders.create, { projectId: other._id, name: "Hidden" });
+    const target = await folder("Target");
+    const items = (file: Id<"artifacts">) => [{ kind: "artifact" as const, id: file }, { kind: "artifact" as const, id: hidden }, { kind: "folder" as const, id: hiddenFolder }];
+    const failed = [{ kind: "artifact", id: hidden, error: errors.ARTIFACT_NOT_FOUND }, { kind: "folder", id: hiddenFolder, error: errors.ARTIFACT_FOLDER_NOT_FOUND }];
+
+    // No membership there, and an admin's key for this project alone.
+    const { key: apiKey } = await asUser.mutation(api.apiKeys.core.create, { name: "Scoped", expiresAt: Date.now() + 86_400_000, scope: { organizationId: org._id, projectIds: [projectId] } });
+    for (const [caller, auth] of [[asMember, {}], [t, { apiKey }]] as const) {
+      const file = await create("Spec");
+      expect(await caller.mutation(batch.move, { items: items(file), taskId: null, folderId: target, ...auth })).toMatchObject({ moved: [{ id: file }], failed });
+      expect(await caller.mutation(batch.remove, { items: items(file), ...auth })).toEqual({ removed: [{ kind: "artifact", id: file }], failed });
+      expect(await read(file)).toBeNull();
+    }
+    expect(await read(hidden)).not.toBeNull();
+    expect(await readFolder(hiddenFolder)).not.toBeNull();
+  });
+
+  // The cascade tests in artifacts.test.ts and artifactComments.test.ts delete one small artifact, without limits.
+  test("files too large to read in one transaction are deleted together; their content goes right after", async () => {
+    const { asUser, projectId, t } = await setupBatch({ transactionLimits: { bytesRead: 1024 * 1024 } });
+    const notes = await asUser.mutation(artifacts.createTaskArtifact, { projectId, name: "Notes", content: "n".repeat(90_000) });
+    const items = [{ kind: "artifact" as const, id: notes }];
+    // Its comments, versions and content fit one run each, not one together.
+    const anchor = { text: "nnn", prefix: "", suffix: "", startOffset: 0, endOffset: 3 };
+    for (let index = 0; index < 12; index++) await asUser.mutation(api.artifacts.artifactComments.create, { artifactId: notes, content: "c".repeat(100_000), anchor });
+    for (let index = 0; index < 9; index++) await asUser.mutation(artifacts.updateTaskArtifact, { artifactId: notes, content: String(index).repeat(90_000) });
+    for (const name of ["A", "B", "C", "D"]) {
+      items.push({ kind: "artifact" as const, id: await asUser.mutation(artifacts.createTaskArtifact, { projectId, name, content: "x".repeat(300_000), contentType: "html" }) });
+    }
+    vi.useFakeTimers();
+    try {
+      expect(await asUser.mutation(batch.remove, { items })).toEqual({ removed: items, failed: [] });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+    } finally {
+      vi.useRealTimers();
+    }
+    for (const table of ["artifactContents", "artifactComments", "artifactVersions", "artifactVersionContents"] as const) {
+      expect(await t.run((run) => run.db.query(table).take(1))).toEqual([]);
+    }
+  });
+
+  test("several folders moved deep down read the way there once", async () => {
+    const { asUser, folder } = await setupBatch({ transactionLimits: { databaseQueries: 200 } });
+    let deep = await folder("Level");
+    for (let level = 1; level < 20; level++) deep = await folder("Level", deep);
+    const items = [];
+    for (let index = 0; index < 12; index++) items.push(folderItem(await folder(`Folder ${index}`)));
+    expect(await asUser.mutation(batch.move, { items, taskId: null, folderId: deep })).toMatchObject({ failed: [] });
   });
 });

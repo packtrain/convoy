@@ -11,6 +11,7 @@ import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } 
 import { parseOptionalNonEmptyString } from "../../../lib/parsers.js";
 import { resolveProjectFromCommand } from "../../../lib/project-resolution.js";
 import { plain } from "../../tui/formatters.js";
+import { printBatchResult } from "./formatters.js";
 
 // `convoy artifacts folders` (docs/specs/project-artifacts.md#cli). Names can repeat, so every command takes IDs.
 
@@ -108,16 +109,21 @@ const updateCommand = addGlobalOptions(
 const moveCommand = addGlobalOptions(
   addOutputOptions(
     new Command("move")
-      .description("Move a folder, with everything in it, into another folder or to the project's root. It stays Team or private, so a folder of the other kind refuses it")
-      .argument("<folderId>", "Folder ID")
-      .option("--to-folder <folderId>", "Folder to move it into; not itself or one inside it")
-      .option("--to-root", "Move it to the project's root")
+      .description("Move folders, with everything in them, into another folder or to the project's root. They stay Team or private, so a folder of the other kind refuses them")
+      .argument("<folderIds...>", "Folder IDs (up to 100). With several, one that can't move stays and the rest go through")
+      .option("--to-folder <folderId>", "Folder to move them into; not itself or one inside it")
+      .option("--to-root", "Move them to the project's root")
   )
-).action(async (id: string, options: OutputOptions & { toFolder?: string; toRoot?: boolean }, cmd: Command) => {
+).action(async (ids: string[], options: OutputOptions & { toFolder?: string; toRoot?: boolean }, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client }) => {
-    const folderId = parseId<"artifactFolders">(id, "folderId");
+    const [folderId, ...others] = ids.map((id) => parseId<"artifactFolders">(id, "folderId"));
     if ((options.toFolder === undefined) === (options.toRoot !== true)) throw new Error("Pass --to-folder <folderId> or --to-root, exactly one.");
     const parentId = options.toFolder === undefined ? null : parseId<"artifactFolders">(options.toFolder, "folderId");
+    if (others.length > 0) {
+      const items = [folderId, ...others].map((id) => ({ kind: "folder" as const, id }));
+      printBatchResult(resolveOutputMode(options), await client.mutation(api.artifacts.batch.move, { items, taskId: null, folderId: parentId }));
+      return;
+    }
     await client.mutation(api.artifacts.artifactFolders.move, { folderId, parentId });
     printOutput(resolveOutputMode(options), { folderId, parentId }, () => {
       console.log(chalk.green("✓") + " Folder moved");
@@ -129,10 +135,19 @@ const moveCommand = addGlobalOptions(
 });
 
 const deleteCommand = addGlobalOptions(
-  addOutputOptions(new Command("delete").description("Delete an empty folder; one that holds a folder or an artifact is refused. Private files of former members don't count: they move to the root, still private").argument("<folderId>", "Folder ID"))
-).action(async (id: string, options: OutputOptions, cmd: Command) => {
+  addOutputOptions(
+    new Command("delete")
+      .description("Delete empty folders; one that holds a folder or an artifact is refused. Private files of former members don't count: they move to the root, still private")
+      .argument("<folderIds...>", "Folder IDs (up to 100), deleted in this order: put a folder before the one it is in. With several, one that can't be deleted stays and the rest go through")
+  )
+).action(async (ids: string[], options: OutputOptions, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client }) => {
-    const folderId = parseId<"artifactFolders">(id, "folderId");
+    const [folderId, ...others] = ids.map((id) => parseId<"artifactFolders">(id, "folderId"));
+    if (others.length > 0) {
+      const items = [folderId, ...others].map((id) => ({ kind: "folder" as const, id }));
+      printBatchResult(resolveOutputMode(options), await client.mutation(api.artifacts.batch.remove, { items }));
+      return;
+    }
     await client.mutation(api.artifacts.artifactFolders.remove, { folderId });
     printOutput(resolveOutputMode(options), { folderId, deleted: true }, () => {
       console.log(chalk.green("✓") + " Folder deleted");

@@ -1,6 +1,7 @@
 import { api } from "../../../_generated/api";
 import type { Id } from "../../../_generated/dataModel";
 import { errors } from "../../../artifacts/errors";
+import { ARTIFACT_BATCH_MAX } from "../../../lib/constants";
 import { should, throwInvalidParams } from "../../lib/should";
 import type { ToolHandler, ToolHandlerContext } from "../context";
 
@@ -50,13 +51,20 @@ export const handleUpdateArtifactFolder: ToolHandler = async ({ ctx, apiKey, arg
   });
 };
 
+const beFolders = (args: Record<string, unknown>) => should.beIdOrIds<"artifactFolders">(args, "folderId", "folderIds", ARTIFACT_BATCH_MAX);
+const toItems = (ids: Id<"artifactFolders">[]) => ids.map((id) => ({ kind: "folder" as const, id }));
+
 export const handleMoveArtifactFolder: ToolHandler = async ({ ctx, apiKey, args }) => {
-  const folderId = should.beId<"artifactFolders">(args, "folderId");
+  const folders = beFolders(args);
   const parentId = should.beNullableId<"artifactFolders">(args, "parentId");
   // Null is the root, so a forgotten parentId must not mean it.
   if (parentId === undefined) throwInvalidParams("parentId is required: a folder ID, or null for the root");
-  return ctx.runMutation(api.artifacts.artifactFolders.move, { folderId, parentId, apiKey });
+  if ("id" in folders) return ctx.runMutation(api.artifacts.artifactFolders.move, { folderId: folders.id, parentId, apiKey });
+  return ctx.runMutation(api.artifacts.batch.move, { items: toItems(folders.ids), taskId: null, folderId: parentId, apiKey });
 };
 
-export const handleDeleteArtifactFolder: ToolHandler = async ({ ctx, apiKey, args }) =>
-  ctx.runMutation(api.artifacts.artifactFolders.remove, { folderId: should.beId<"artifactFolders">(args, "folderId"), apiKey });
+export const handleDeleteArtifactFolder: ToolHandler = async ({ ctx, apiKey, args }) => {
+  const folders = beFolders(args);
+  if ("id" in folders) return ctx.runMutation(api.artifacts.artifactFolders.remove, { folderId: folders.id, apiKey });
+  return ctx.runMutation(api.artifacts.batch.remove, { items: toItems(folders.ids), apiKey });
+};

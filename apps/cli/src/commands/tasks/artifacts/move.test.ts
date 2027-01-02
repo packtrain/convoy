@@ -73,7 +73,7 @@ describe("tasks artifacts move command", () => {
 
     await Reflect.get(moveTaskArtifactCommand, "_actionHandler").call(
       moveTaskArtifactCommand,
-      ["artifact_1"]
+      [["artifact_1"]]
     );
 
     expect(mutation).toHaveBeenCalledWith(api.artifacts.artifacts.moveTaskArtifact, {
@@ -93,7 +93,7 @@ describe("tasks artifacts move command", () => {
 
     await Reflect.get(moveTaskArtifactCommand, "_actionHandler").call(
       moveTaskArtifactCommand,
-      ["artifact_1"]
+      [["artifact_1"]]
     );
 
     expect(mutation).toHaveBeenCalledWith(api.artifacts.artifacts.moveTaskArtifact, {
@@ -111,7 +111,7 @@ describe("tasks artifacts move command", () => {
       moveTaskArtifactCommand.setOptionValue("toProject", options.toProject);
       moveTaskArtifactCommand.setOptionValue("toFolder", options.toFolder);
       moveTaskArtifactCommand.setOptionValue("toRoot", options.toRoot);
-      return Reflect.get(moveTaskArtifactCommand, "_actionHandler").call(moveTaskArtifactCommand, ["artifact_1"]);
+      return Reflect.get(moveTaskArtifactCommand, "_actionHandler").call(moveTaskArtifactCommand, [["artifact_1"]]);
     };
 
     for (const wrong of [{}, { toTask: "task_2", toProject: true }, { toFolder: "folder_1", toRoot: true }]) {
@@ -135,6 +135,35 @@ describe("tasks artifacts move command", () => {
     for (const [options, folderId] of [[{ toFolder: "folder_1" }, "folder_1"], [{ toRoot: true }, null]] as const) {
       await run(options);
       expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifacts.moveTaskArtifact, { artifactId: "artifact_1", taskId: null, folderId });
+    }
+  });
+
+  // The case above is the closest; it moves one artifact, which keeps its own call and output.
+  it("moves several in one call, lists what stayed and exits 1 for it", async () => {
+    const run = (ids: string[], json: boolean) => {
+      moveTaskArtifactCommand.setOptionValue("json", json);
+      moveTaskArtifactCommand.setOptionValue("toFolder", "folder_1");
+      return Reflect.get(moveTaskArtifactCommand, "_actionHandler").call(moveTaskArtifactCommand, [ids]);
+    };
+    const moved = [{ kind: "artifact", id: "artifact_1", from: { taskId: null, folderId: null, visibility: "team" }, unpinned: false }];
+    const failed = [{ kind: "artifact", id: "artifact_2", error: "Only the artifact's owner can move it into a private folder" }];
+    try {
+      mutation.mockReset().mockResolvedValueOnce({ moved, failed: [] });
+      await run(["artifact_1", "artifact_2"], true);
+      expect(mutation.mock.lastCall).toEqual([
+        api.artifacts.batch.move,
+        { items: [{ kind: "artifact", id: "artifact_1" }, { kind: "artifact", id: "artifact_2" }], taskId: null, folderId: "folder_1" },
+      ]);
+      expect(process.exitCode).toBeUndefined();
+
+      mutation.mockResolvedValueOnce({ moved, failed });
+      await run(["artifact_1", "artifact_2"], false);
+      const printed = vi.mocked(console.log).mock.calls.flat().join("\n");
+      expect(printed).toContain("Moved 1 of 2");
+      expect(printed).toContain("artifact_2: Only the artifact's owner");
+      expect(process.exitCode).toBe(1);
+    } finally {
+      process.exitCode = undefined;
     }
   });
 });

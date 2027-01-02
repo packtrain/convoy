@@ -29,10 +29,8 @@ export async function listArtifactCommentsByArtifact(
 }
 
 /**
- * Every comment for an artifact, unbounded. For whole-artifact passes — the
- * delete cascade and the move re-anchor — where skipping a row leaves a stale
- * or orphaned comment, and the caller-supplied limit above caps one list query,
- * not the stored rows.
+ * Every comment for an artifact, unbounded. For a move to or from a task, where a skipped row keeps
+ * the wrong task; the caller-supplied limit above caps one list query, not the stored rows.
  */
 export async function listAllArtifactCommentsByArtifact(
   ctx: Ctx,

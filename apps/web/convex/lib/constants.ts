@@ -19,3 +19,5 @@ export const MAX_ANNOTATION_PEN_POINTS = 1000;
 /** Bounds for `tasks.core.listClosed`, shared with the MCP tool (docs/specs/task-closed-at.md). */
 export const DEFAULT_CLOSED_TASKS_LIMIT = 50;
 export const MAX_CLOSED_TASKS_LIMIT = 200;
+/** Files and folders together in one `artifacts.batch` call, shared with the MCP tools and the page. */
+export const ARTIFACT_BATCH_MAX = 100;

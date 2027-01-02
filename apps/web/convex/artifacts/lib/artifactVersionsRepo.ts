@@ -1,5 +1,4 @@
 import type { PaginationOptions, PaginationResult } from "convex/server";
-import { internal } from "../../_generated/api";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { Attribution } from "../../lib/contracts/attribution";
@@ -123,24 +122,16 @@ export async function recordArtifactVersion(ctx: MutationCtx, artifact: Doc<"art
   });
 }
 
-// Bodies are up to 1 MB each, so a batch stays well under a transaction's read limit.
-const DELETE_BATCH_SIZE = 8;
-
-/** Deletes a batch of a deleted artifact's versions and their bodies; true when none are left. */
-export async function deleteArtifactVersionsBatch(ctx: MutationCtx, artifactId: Id<"artifacts">): Promise<boolean> {
+/** Deletes up to `limit` of a deleted artifact's versions with their bodies, and says how many there were. */
+export async function deleteArtifactVersionsBatch(ctx: MutationCtx, artifactId: Id<"artifacts">, limit: number): Promise<number> {
   const versions = await ctx.db
     .query("artifactVersions")
     .withIndex("by_artifact_and_createdAt", (q) => q.eq("artifactId", artifactId))
-    .take(DELETE_BATCH_SIZE);
+    .take(limit);
   for (const version of versions) {
     const body = await getVersionContentRow(ctx, version._id);
     if (body) await ctx.db.delete("artifactVersionContents", body._id);
     await ctx.db.delete("artifactVersions", version._id);
   }
-  return versions.length < DELETE_BATCH_SIZE;
-}
-
-/** A deleted artifact's history goes in scheduled batches: a long one can't fit one transaction's reads. */
-export async function scheduleArtifactVersionsDelete(ctx: MutationCtx, artifactId: Id<"artifacts">): Promise<void> {
-  await ctx.scheduler.runAfter(0, internal.artifacts.artifacts.deleteArtifactVersions, { artifactId });
+  return versions.length;
 }

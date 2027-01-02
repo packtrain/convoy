@@ -1,4 +1,4 @@
-import { ConvexError, v } from "convex/values";
+import { v } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { internalMutation, mutation, query } from "../_generated/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -16,19 +16,18 @@ import { logArtifactActivity } from "./lib/logger";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
 import { attributionValidator, type Attribution } from "../lib/contracts/attribution";
 import { getThreadAccess } from "../cli/threads/lib/cliThreadsRepo";
-import { getActiveTaskById, getTaskById, patchTask, transferTaskResourceCount } from "../tasks/lib/tasksRepo";
+import { getActiveTaskById, getTaskById, patchTask } from "../tasks/lib/tasksRepo";
 import {
-  deleteArtifact,
+  deleteArtifactRestBatch,
   getArtifactById,
   insertArtifact,
   listArtifactsByTaskNewestFirst,
-  moveArtifact,
   normalizeArtifactId,
   paginateProjectArtifacts,
   readArtifactContent,
   readArtifactMarkdown,
   readArtifactVersion,
-  setArtifactFolder,
+  scheduleArtifactRestDelete,
   setArtifactVisibility,
   toArtifactFileName,
   updateArtifact,
@@ -61,19 +60,18 @@ import {
 } from "./lib/validators";
 import { exactReplaceResultValidator, type ExactReplaceResult } from "../lib/contracts/validators";
 import { errors as taskErrors } from "../tasks/errors";
-import { getReadableArtifact, requireArtifactAccess, requireArtifactFolderIn, requireWritableArtifact } from "./lib/permissions";
+import { getReadableArtifact, requireArtifactAccess, requireWritableArtifact } from "./lib/permissions";
 import { getArtifactFoldersByIds, getVisibleArtifactFolderById, normalizeArtifactFolderId } from "./lib/artifactFoldersRepo";
 import { deleteArtifactPin, getArtifactPin, insertArtifactPin, listArtifactPinsByProject } from "./lib/artifactPinsRepo";
+import { moveArtifactTo, removeArtifact } from "./lib/lifecycle";
 import { errors } from "./errors";
 import { join } from "../lib/shared/join";
 import { getUsersByIds } from "../users/lib/usersRepo";
 import {
-  deleteArtifactVersionsBatch,
   getArtifactVersionById,
   getLatestArtifactVersion,
   paginateArtifactVersions,
   readClosedVersionContent,
-  scheduleArtifactVersionsDelete,
 } from "./lib/artifactVersionsRepo";
 
 /**
@@ -581,64 +579,18 @@ export const moveTaskArtifact = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal, artifact, task } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
-    if (
-      (args.expectedTaskId !== undefined && (artifact.taskId ?? null) !== args.expectedTaskId) ||
-      (args.expectedFolderId !== undefined && (artifact.folderId ?? null) !== args.expectedFolderId)
-    ) {
-      throw new ConvexError(errors.ARTIFACT_MOVED);
-    }
-    ensure(args.taskId !== null && args.folderId !== undefined).isFalse(errors.ARTIFACT_FOLDER_PROJECT_ONLY);
-    const folder = args.folderId ? await requireArtifactFolderIn(ctx, artifact.projectId, args.folderId, user._id) : null;
-    // It becomes private there, which only its owner decides (docs/specs/project-artifacts.md#private-folders).
-    if (folder?.visibility === "private") ensure(artifact.createdBy).eq(user._id, errors.ARTIFACT_FOLDER_OWNER_ONLY);
-    // A folder move records no attribution, but refuses the same contexts.
-    const attribution = await verifyThreadContext(args.attributionToken, principal);
-    if ((artifact.taskId ?? null) === args.taskId) {
-      if (args.taskId === null && args.folderId !== undefined && artifact.folderId !== folder?._id) {
-        await setArtifactFolder(ctx, artifact._id, folder);
-      }
-      return null;
-    }
-
-    const target = args.taskId ? await ensure(getTaskById(ctx, args.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND) : null;
-    // Same project only: TASK_UPDATE is project-scoped, so the source check
-    // above covers the target, and comments keep their project scope.
-    if (target) ensure(target.projectId).eq(artifact.projectId, taskErrors.TASKS_SAME_PROJECT);
-
-    await moveArtifact(ctx, artifact, { taskId: target?._id, folder }, user._id, attribution);
-
-    await transferTaskResourceCount(ctx, { from: task, to: target, field: "artifactCount" });
-
-    if (task) {
-      await logArtifactActivity(ctx, "artifact_removed", {
-        taskId: task._id,
-        userId: user._id,
-        attribution,
-        artifactId: artifact._id,
-        fileName: artifact.fileName,
-      });
-    }
-    if (target) {
-      await logArtifactActivity(ctx, "artifact_added", {
-        taskId: target._id,
-        userId: user._id,
-        attribution,
-        artifactId: artifact._id,
-        fileName: artifact.fileName,
-      });
-    }
-
+    const caller = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
+    await moveArtifactTo(ctx, caller, args.artifactId, args, await verifyThreadContext(args.attributionToken, caller.principal));
     return null;
   },
 });
 
-/** A deleted artifact's versions, a batch per run until none are left. */
+/** What a deleted artifact left, a batch per run until nothing is. It keeps its first name, which runs scheduled before a deploy call. */
 export const deleteArtifactVersions = internalMutation({
   args: { artifactId: v.id("artifacts") },
   returns: v.null(),
   handler: async (ctx, args) => {
-    if (!(await deleteArtifactVersionsBatch(ctx, args.artifactId))) await scheduleArtifactVersionsDelete(ctx, args.artifactId);
+    if (!(await deleteArtifactRestBatch(ctx, args.artifactId))) await scheduleArtifactRestDelete(ctx, args.artifactId);
     return null;
   },
 });
@@ -651,27 +603,8 @@ export const deleteTaskArtifact = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal, artifact, task } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
-
-    await deleteArtifact(ctx, artifact);
-    if (!task) return null;
-
-    // Clamped at zero so defensive cleanup/retry paths can't go negative.
-    await patchTask(
-      ctx,
-      task._id,
-      { artifactCount: Math.max(0, (task.artifactCount ?? 0) - 1) },
-      { bumpUpdatedAt: false }
-    );
-
-    await logArtifactActivity(ctx, "artifact_removed", {
-      taskId: task._id,
-      userId: user._id,
-      attribution: await verifyThreadContext(args.attributionToken, principal),
-      artifactId: artifact._id,
-      fileName: artifact.fileName,
-    });
-
+    const caller = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
+    await removeArtifact(ctx, caller, args.artifactId, await verifyThreadContext(args.attributionToken, caller.principal));
     return null;
   },
 });

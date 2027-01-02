@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { errors } from "@/convex/artifacts/errors";
@@ -39,7 +39,22 @@ const createArtifact = vi.fn<(args: unknown) => Promise<string>>(async () => "ar
 const mutate = vi.fn<(name: string, args: unknown) => Promise<string | null>>(async () => null);
 const toastError = vi.fn();
 const toastSuccess = vi.fn();
-vi.mock("sonner", () => ({ toast: { error: (...args: unknown[]) => toastError(...args), success: (...args: unknown[]) => toastSuccess(...args) } }));
+const toastWarning = vi.fn();
+vi.mock("sonner", () => ({
+  toast: { error: (...args: unknown[]) => toastError(...args), success: (...args: unknown[]) => toastSuccess(...args), warning: (...args: unknown[]) => toastWarning(...args) },
+}));
+type BatchArgs = { items: { kind: string; id: string }[] };
+/** Per ID, why a batch leaves that one; the rest go. */
+const failures = new Map<string, string>();
+function answerBatch({ items }: BatchArgs) {
+  const went = items.filter((item) => !failures.has(item.id));
+  const failed = items.filter((item) => failures.has(item.id)).map(({ kind, id }) => ({ kind, id, error: failures.get(id) }));
+  const visibilityOf = (id: string) => (results as { _id: string; visibility?: string }[]).find((item) => item._id === id)?.visibility ?? "team";
+  const moved = went.map(({ kind, id }) => ({ kind, id, from: { taskId: null, folderId: null, visibility: visibilityOf(id) }, unpinned: pinnedIds?.includes(id) ?? false }));
+  return { moved, removed: went, failed };
+}
+const batchMove = getFunctionName(api.artifacts.batch.move);
+const batchRemove = getFunctionName(api.artifacts.batch.remove);
 const push = vi.fn();
 
 function listFolders(args: { parentId?: string }) {
@@ -68,7 +83,11 @@ vi.mock("convex/react", () => ({
   useMutation: (fn: Parameters<typeof getFunctionName>[0]) =>
     getFunctionName(fn) === getFunctionName(api.artifacts.artifacts.createTaskArtifact)
       ? createArtifact
-      : (args: unknown) => mutate(getFunctionName(fn), args),
+      : async (args: unknown) => {
+          const name = getFunctionName(fn);
+          const answer = await mutate(name, args);
+          return name === batchMove || name === batchRemove ? answerBatch(args as BatchArgs) : answer;
+        },
 }));
 // The helpers' hook pins each loaded page's end, so a rerun can't skip or repeat rows across pages.
 vi.mock("convex-helpers/react", () => ({
@@ -112,15 +131,17 @@ afterEach(() => {
   viewerId = undefined;
   authUserId = "auth_1";
   isMobile = false;
+  failures.clear();
   vi.clearAllMocks();
   localStorage.clear();
   clearLastResolvedValueCacheForTests();
 });
 
+const setDragImage = vi.fn();
 /** Starts a drag on `element` and returns what it wrote. */
 function dragStart(element: HTMLElement) {
   const store = new Map<string, string>();
-  const dataTransfer = { setData: (type: string, value: string) => store.set(type, value), effectAllowed: "" };
+  const dataTransfer = { setData: (type: string, value: string) => store.set(type, value), setDragImage, effectAllowed: "" };
   fireEvent.dragStart(element, { dataTransfer });
   return store;
 }
@@ -551,8 +572,8 @@ describe("ProjectArtifactsPage", () => {
     fireEvent.drop(breadcrumb.getByRole("link", { name: "Artifacts" }), { dataTransfer: transfer(folder) });
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('"Old" moved to Artifacts'));
     expect(mutate.mock.calls).toEqual([
-      [getFunctionName(api.artifacts.artifacts.moveTaskArtifact), { artifactId: "a1", taskId: null, folderId: "f3", expectedTaskId: null, expectedFolderId: "f2" }],
-      [getFunctionName(api.artifacts.artifactFolders.move), { folderId: "f3", parentId: null, expectedParentId: "f2" }],
+      [batchMove, { items: [{ kind: "artifact", id: "a1", expectedTaskId: null, expectedFolderId: "f2" }], taskId: null, folderId: "f3" }],
+      [batchMove, { items: [{ kind: "folder", id: "f3", expectedFolderId: "f2" }], taskId: null, folderId: null }],
     ]);
 
     const fromTask = new Map<string, string>();
@@ -611,13 +632,7 @@ describe("ProjectArtifactsPage", () => {
     await waitFor(() => expect(toastError).toHaveBeenCalled());
     fireEvent.click(moveHere(file));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifacts.moveTaskArtifact), {
-      artifactId: "a1",
-      taskId: null,
-      folderId: null,
-      expectedTaskId: null,
-      expectedFolderId: "f1",
-    });
+    expect(mutate).toHaveBeenLastCalledWith(batchMove, { items: [{ kind: "artifact", id: "a1", expectedTaskId: null, expectedFolderId: "f1" }], taskId: null, folderId: null });
 
     // Two folders of one name: the one picked is the one that gets it. And it moved meanwhile, so the picker
     // closes: it opened from a place the item has left, and would be refused every time.
@@ -625,10 +640,10 @@ describe("ProjectArtifactsPage", () => {
     fireEvent.click(stale.getAllByRole("button", { name: /^Same/ })[1]);
     // What told the two apart in the list still does once one is open.
     expect(stale.getByText(new Date(2026, 3, 7).toLocaleDateString(undefined, { dateStyle: "medium" }), { selector: "[aria-live] *" })).toBeTruthy();
-    mutate.mockRejectedValueOnce(new ConvexError(errors.ARTIFACT_MOVED));
+    failures.set("a1", errors.ARTIFACT_MOVED);
     fireEvent.click(moveHere(stale));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(mutate.mock.lastCall?.[1]).toMatchObject({ folderId: "f4", expectedFolderId: "f1" });
+    expect(mutate.mock.lastCall?.[1]).toMatchObject({ items: [{ expectedFolderId: "f1" }], folderId: "f4" });
     expect(toastError).toHaveBeenLastCalledWith(errors.ARTIFACT_MOVED);
 
     // A level that loads late takes focus only if nothing else has it: Enter on Move here must not open a folder.
@@ -649,7 +664,7 @@ describe("ProjectArtifactsPage", () => {
     expect((folder.getByRole("button", { name: "Weekly" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(folder.getByRole("button", { name: "Back to Artifacts" }));
     fireEvent.click(moveHere(folder));
-    await waitFor(() => expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.move), { folderId: "f2", parentId: null, expectedParentId: "f1" }));
+    await waitFor(() => expect(mutate).toHaveBeenLastCalledWith(batchMove, { items: [{ kind: "folder", id: "f2", expectedFolderId: "f1" }], taskId: null, folderId: null }));
   });
 
   // The picker test above leaves the moved item in the list; here it goes, and its menu button with it.
@@ -731,6 +746,204 @@ describe("ProjectArtifactsPage", () => {
     });
     fireEvent.click(create.getByRole("button", { name: "Create" }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("link", { name: "First, folder" })));
+  });
+
+  // docs/specs/project-artifacts.md#selecting-several. Every test above acts on one item.
+  describe("selecting several", () => {
+    const setUp = () => {
+      viewerId = "user_me";
+      folders = [{ _id: "f1", name: "Reports", visibility: "team" }, { _id: "f2", name: "Mine", visibility: "private" }];
+      pinnedIds = ["a1"];
+      results = [
+        artifact("a1", "One", { projectId: "project_1", createdBy: "user_me", visibility: "team" }),
+        artifact("a2", "Two", { projectId: "project_1", createdBy: "user_me", visibility: "private" }),
+        artifact("a3", "Three", { projectId: "project_1", createdBy: "user_other", visibility: "team" }),
+      ];
+      return render(<ProjectArtifactsPage />);
+    };
+    const link = (name: string) => screen.getByRole("link", { name: new RegExp(`^${name}`) });
+    const selected = () =>
+      screen
+        .getAllByRole("checkbox")
+        .filter((box) => box.getAttribute("aria-checked") === "true")
+        .map((box) => box.getAttribute("aria-label")?.replace("Select ", ""));
+    const toggle = (...names: string[]) => names.forEach((name) => fireEvent.click(screen.getByRole("checkbox", { name: `Select ${name}` })));
+
+    test("a modifier click, a checkbox, the menu and the keyboard select as on the task table; a plain click opens", async () => {
+      const { rerender } = setUp();
+      fireEvent.click(link("One"));
+      expect(selected()).toEqual([]);
+      expect(screen.queryByRole("button", { name: "Clear selection" })).toBeNull();
+
+      fireEvent.click(link("Mine"), { metaKey: true });
+      fireEvent.click(link("Two"), { shiftKey: true });
+      expect(selected()).toEqual(["Mine", "One", "Two"]);
+      toggle("One", "Three");
+      expect(selected()).toEqual(["Mine", "Two", "Three"]);
+      expect(screen.getByText("3 selected")).toBeTruthy();
+      // With a mouse a plain click still opens while something is selected; on touch a tap adds to it.
+      let isTouch = false;
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: isTouch && query === "(hover: none)", addEventListener() {}, removeEventListener() {} }));
+      fireEvent.click(link("One"));
+      expect(selected()).not.toContain("One");
+      isTouch = true;
+      fireEvent.click(link("One"));
+      expect(selected()).toContain("One");
+
+      // Escape in the search field is the field's.
+      fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
+      expect(selected()).toHaveLength(4);
+      // A toolbar button that has focus shows its tooltip, which also closes on Escape.
+      const deleteButton = screen.getByRole("button", { name: "Delete selected" });
+      act(() => deleteButton.focus());
+      await screen.findByRole("tooltip");
+      fireEvent.keyDown(deleteButton, { key: "Escape" });
+      expect(selected()).toEqual([]);
+      await waitFor(() => expect(document.activeElement).toBe(link("Mine")));
+
+      // Shift+arrow grows the selection from the focused item, and shrinks it on the way back.
+      link("Reports").focus();
+      for (const expected of [["Reports", "Mine"], ["Reports", "Mine", "One"]]) {
+        fireEvent.keyDown(document.activeElement!, { key: "ArrowDown", shiftKey: true });
+        expect(selected()).toEqual(expected);
+      }
+      expect(document.activeElement).toBe(link("One"));
+      fireEvent.keyDown(document.activeElement!, { key: "ArrowUp", shiftKey: true });
+      expect(selected()).toEqual(["Reports", "Mine"]);
+      // The button that cleared it is gone, so focus goes back to the list.
+      screen.getByRole("button", { name: "Clear selection" }).focus();
+      // There, and on an item's own buttons, the keys are not the list's.
+      for (const button of [document.activeElement!, screen.getByRole("button", { name: "Actions for Two" })]) {
+        act(() => (button as HTMLElement).focus());
+        fireEvent.keyDown(button, { key: "ArrowUp", shiftKey: true });
+        expect(selected()).toEqual(["Reports", "Mine"]);
+      }
+      screen.getByRole("button", { name: "Clear selection" }).focus();
+      fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+      await waitFor(() => expect(document.activeElement).toBe(link("Reports")));
+
+      // Touch has no checkbox until something is selected.
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Actions for Two" }), { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Select" }));
+      expect(selected()).toEqual(["Two"]);
+      // What a search or filter hides is out of the selection for good, once the answer is there.
+      toggle("One");
+      const all = results;
+      const show = (next: unknown[], status: string) => {
+        [results, pageStatus] = [next, status];
+        rerender(<ProjectArtifactsPage />);
+      };
+      show([], "LoadingFirstPage");
+      // Checked among the last results, while the next load.
+      toggle("Three");
+      expect(selected()).toEqual(["One", "Two", "Three"]);
+      show([all[1]], "Exhausted");
+      expect(selected()).toEqual(["Two"]);
+      show(all, "Exhausted");
+      expect(selected()).toEqual(["Two"]);
+      // Another folder starts with nothing selected, also on the way back.
+      for (const search of ["?folder=f1", ""]) {
+        locationSearch = search;
+        folderPath = search ? [{ _id: "f1", name: "Reports" }] : undefined;
+        rerender(<ProjectArtifactsPage />);
+      }
+      expect(selected()).toEqual([]);
+    });
+
+    test("Move to… says what turns private and what stays, and leaves selected what the server refused", async () => {
+      const { rerender } = setUp();
+      pinnedIds = null;
+      rerender(<ProjectArtifactsPage />);
+      toggle("One", "Two", "Three", "Reports");
+      fireEvent.click(screen.getByRole("button", { name: "Move to…" }));
+      const picker = within(await screen.findByRole("dialog", { name: "Move 3 files and 1 folder" }));
+      // A selected folder is no destination for the rest.
+      expect((picker.getByRole("button", { name: "Reports" }) as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(picker.getByRole("button", { name: /Mine/ }));
+      expect(picker.getByText("1 file becomes private: only you and your agents will see it.")).toBeTruthy();
+      // The pins load, or a teammate pins one, while the picker is open.
+      pinnedIds = ["a1"];
+      rerender(<ProjectArtifactsPage />);
+      expect(picker.getByText("1 file becomes private, and 1 leaves the team's sidebar: only you and your agents will see it.")).toBeTruthy();
+      expect(picker.getByText("1 file and 1 folder can't go into a private folder and stay where they are.")).toBeTruthy();
+      failures.set("a3", errors.ARTIFACT_FOLDER_OWNER_ONLY);
+      failures.set("f1", errors.ARTIFACT_FOLDER_VISIBILITY);
+      fireEvent.click(picker.getByRole("button", { name: "Move here" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(mutate.mock.calls).toEqual([
+        [
+          batchMove,
+          {
+            items: [
+              { kind: "folder", id: "f1", expectedFolderId: null },
+              ...["a1", "a2", "a3"].map((id) => ({ kind: "artifact", id, expectedTaskId: null, expectedFolderId: null })),
+            ],
+            taskId: null,
+            folderId: "f2",
+          },
+        ],
+      ]);
+      expect(toastWarning).toHaveBeenCalledWith('2 of 4 moved to "Mine". 1 file now Private, 1 unpinned: only you and your agents can see it', {
+        description: "1 folder left out: team and private folders don't go into each other\n1 file left out: only the owner can move a file into a private folder",
+      });
+      expect(selected()).toEqual(["Reports", "Three"]);
+    });
+
+    test("dragging one of them onto a folder takes them all; one outside the selection goes alone", async () => {
+      setUp();
+      toggle("One", "Two");
+      const over = (element: HTMLElement, store: Map<string, string>) => ({ dataTransfer: { types: [...store.keys()], getData: (type: string) => store.get(type) ?? "", dropEffect: "none" } });
+      const both = dragStart(link("Two"));
+      expect(setDragImage.mock.lastCall?.[0].textContent).toBe("2 items");
+      const mine = link("Mine");
+      fireEvent.dragOver(mine, over(mine, both));
+      expect(screen.getByText("1 file becomes private, 1 leaves the team's sidebar")).toBeTruthy();
+      // Nothing turns private, and someone else's file wouldn't go in.
+      toggle("One", "Three");
+      const neither = dragStart(link("Two"));
+      fireEvent.dragOver(mine, over(mine, neither));
+      expect(screen.getByText("No file changes who sees it")).toBeTruthy();
+      toggle("One", "Three");
+      fireEvent.drop(link("Reports"), over(link("Reports"), both));
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('2 files moved to "Reports". 1 file stays private'));
+      expect((mutate.mock.lastCall?.[1] as BatchArgs).items.map((item) => item.id)).toEqual(["a1", "a2"]);
+      expect(selected()).toEqual([]);
+
+      toggle("One", "Two");
+      const alone = dragStart(link("Three"));
+      fireEvent.drop(link("Reports"), over(link("Reports"), alone));
+      await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith('"Three" moved to "Reports"'));
+      expect(selected()).toEqual(["One", "Two"]);
+    });
+
+    test("more than one call takes are neither deleted nor dragged, and it says why", () => {
+      setUp();
+      cleanup();
+      results = Array.from({ length: 101 }, (_, index) => artifact(`b${index}`, `File ${index}.`, { projectId: "project_1", createdBy: "user_me", visibility: "team" }));
+      render(<ProjectArtifactsPage />);
+      fireEvent.click(link("File 0."), { metaKey: true });
+      fireEvent.click(link("File 100."), { shiftKey: true });
+      expect((screen.getByRole("button", { name: "Move to…" }) as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.keyDown(document.body, { key: "Backspace", metaKey: true });
+      expect(toastError).toHaveBeenLastCalledWith(errors.artifactBatchSize(100));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(fireEvent.dragStart(link("File 50."), { dataTransfer: { setData() {}, setDragImage } })).toBe(false);
+      expect(toastError).toHaveBeenCalledTimes(2);
+    });
+
+    test("one confirm deletes them, counts files and folders, and leaves selected what isn't empty", async () => {
+      setUp();
+      toggle("One", "Reports");
+      fireEvent.keyDown(document.body, { key: "Backspace", metaKey: true });
+      const confirm = within(await screen.findByRole("alertdialog", { name: "Delete 1 file and 1 folder?" }));
+      expect(mutate).not.toHaveBeenCalled();
+      failures.set("f1", errors.ARTIFACT_FOLDER_NOT_EMPTY);
+      fireEvent.click(confirm.getByRole("button", { name: "Delete" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(mutate.mock.calls).toEqual([[batchRemove, { items: [{ kind: "folder", id: "f1" }, { kind: "artifact", id: "a1" }] }]]);
+      expect(toastWarning).toHaveBeenCalledWith("1 of 2 deleted", { description: expect.stringMatching(/^1 folder left out: not empty/) });
+      expect(selected()).toEqual(["Reports"]);
+    });
   });
 
   // docs/specs/project-artifacts.md#private-folders. Every folder above is a team one.
@@ -980,6 +1193,10 @@ describe("ProjectArtifactsPage", () => {
     results = [artifact("a1", "Runbook")];
     render(<ProjectArtifactsPage />);
     expect(dragStart(screen.getByRole("link", { name: /Runbook/ })).size).toBe(0);
+    // Nor select: no checkbox, and a modifier click stays the browser's.
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(fireEvent.click(screen.getByRole("link", { name: /Runbook/ }), { metaKey: true })).toBe(true);
+    expect(screen.queryByText(/selected/)).toBeNull();
     expect(screen.queryByRole("button", { name: /New document/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "More ways to create an artifact" })).toBeNull();
     // Pins are a team-wide write (docs/specs/project-artifacts.md#pins).

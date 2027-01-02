@@ -1,3 +1,5 @@
+import { errors } from "@/convex/artifacts/errors";
+
 type Namesake = { _id: string; name: string; createdAt: number };
 
 /** How the folder labels here write a day. */
@@ -24,4 +26,31 @@ export function folderDistinctions(folders: readonly Namesake[]): Map<string, st
     }
   }
   return distinctions;
+}
+
+type Counted = { kind: "artifact" | "folder" };
+const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/** "3 files and 1 folder", for a selection or what became of one. */
+export function countItems(items: readonly Counted[]): string {
+  const folders = items.filter((item) => item.kind === "folder").length;
+  const files = items.length - folders;
+  return [files > 0 && counted(files, "file"), folders > 0 && counted(folders, "folder")].filter(Boolean).join(" and ");
+}
+
+// The server's messages speak of one item; these read the same for several. Any other message is shown as it is.
+const REASONS: Partial<Record<string, string>> = {
+  [errors.ARTIFACT_NOT_FOUND]: "no longer there",
+  [errors.ARTIFACT_FOLDER_NOT_FOUND]: "no longer there",
+  [errors.ARTIFACT_MOVED]: "moved in the meantime",
+  [errors.ARTIFACT_FOLDER_MOVED]: "moved in the meantime",
+  [errors.ARTIFACT_FOLDER_OWNER_ONLY]: "only the owner can move a file into a private folder",
+  [errors.ARTIFACT_FOLDER_VISIBILITY]: "team and private folders don't go into each other",
+  [errors.ARTIFACT_FOLDER_INTO_ITSELF]: "a folder can't go into itself",
+  [errors.ARTIFACT_FOLDER_NOT_EMPTY]: "not empty. A folder that looks empty may hold private files only their owner sees",
+};
+
+/** Why some of a selection was left out, one line per reason: "2 files left out: moved in the meantime". */
+export function failureReasons(failed: readonly (Counted & { error: string })[]): string {
+  return [...Map.groupBy(failed, ({ error }) => REASONS[error] ?? error)].map(([reason, items]) => `${countItems(items)} left out: ${reason}`).join("\n");
 }

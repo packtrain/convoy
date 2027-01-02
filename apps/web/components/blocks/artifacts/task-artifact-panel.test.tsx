@@ -2125,7 +2125,7 @@ describe("TaskArtifactPanel", () => {
     useTaskArtifactMock.mockReturnValue(inFolder("folder_c"));
     view.rerender(page());
     fireEvent.click(screen.getByRole("button", { name: "Move here" }));
-    expect(pinMock).toHaveBeenLastCalledWith("artifacts/artifacts:moveTaskArtifact", expect.objectContaining({ folderId: null, expectedFolderId: "folder_a" }));
+    expect(pinMock).toHaveBeenLastCalledWith("artifacts/batch:move", expect.objectContaining({ folderId: null, items: [expect.objectContaining({ expectedFolderId: "folder_a" })] }));
 
     // It leaves for a task and comes back: the old picker stays closed.
     renderPage(projectArtifact);

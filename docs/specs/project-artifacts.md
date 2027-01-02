@@ -212,9 +212,12 @@ documents.
   catching up a missed snapshot records it as that member's save. Either way
   an agent's version keeps exactly what the agent wrote. The typists' own
   names would need the sync component's client IDs.
-- **Deleting** an artifact removes the row at once; its versions and bodies go
-  in scheduled batches of 8, so a long history never exceeds one transaction's
-  reads (a task's permanent delete included).
+- **Deleting** an artifact removes its row and pin at once. Its comments, live
+  doc, content, and versions go right after, in scheduled runs of up to 4
+  comments or 4 versions each. So neither a long history or discussion nor 100
+  large files in one delete exceeds a transaction's reads (a task's permanent
+  delete included).
+  Nothing can read them in between: every read starts from the artifact's row.
 - `name` is the artifact's name while that version was current. A rename
   alone writes no version.
 - A move writes none either: it changes neither name nor content.
@@ -486,6 +489,55 @@ or with a picker.
   item itself moved meanwhile, the picker closes, since it started from a
   place the item has left. The picker subscribes to the level it shows, only
   while it is open.
+
+### Several at once
+
+OS-3503. `artifacts.batch.move` and `artifacts.batch.remove` take 1 to 100
+files and folders in one mutation. The page, the CLI, and MCP share them.
+
+- **Same checks as for one.** Each item goes through the function that moves or
+  deletes a single one (`artifacts/lib/lifecycle.ts`), in the order given. A
+  call signs in once. An ID given twice counts once.
+- **What can go goes.** An item that fails a check stays where it is, and the
+  answer lists it under `failed` with the message a single call would give. A
+  check runs before its item's first write, so a failed item changes nothing.
+  An item that is already there counts as moved. An item in a project the caller
+  can't reach, by membership or by the API key's scope, fails as not there, so the
+  answer names the wrong ID and not the project.
+- **Order matters for folders.** A delete refuses a folder that holds something,
+  even if that is later in the same call. Put what is inside first.
+- `move` answers `{ moved, failed }`. Each moved item has `from`, with the task,
+  folder, and visibility it had, and `unpinned`: what an undo (OS-3501) needs to
+  put it back. `remove` answers `{ removed, failed }`.
+- **The limit is 100**, files and folders together. Deletes and moves between
+  folders read only small rows, and the way down to the destination once, so a full
+  call fits one mutation. Task files cost more: a move to or from a task
+  rewrites each file's comments, and both a move and a delete reread the task for
+  each file. Many files with very long discussions, or a hundred on a task whose
+  description has tens of thousands of characters, can be too much for one call.
+  It then changes nothing. Send fewer at a time.
+- The app sends the place it showed each item in, as for one. A delete sends
+  none.
+- **In the app** a selection moves like one item does: by drag and drop onto a
+  folder or a breadcrumb name, or with **Move to…**.
+  - Dragging a selected item drags the whole selection, and the pointer shows
+    "3 items". An item outside the selection drags alone.
+  - A folder takes the drop if at least one of the items fits, unless the folder
+    itself is selected. The picker lists folders by the same rule, with a selected
+    one disabled. Tasks and the composer don't take a drag of
+    several.
+  - Before a move into a private folder, the picker says how many files turn
+    private and how many of them leave the team's sidebar, for example "2 files
+    become private, and 1 leaves the team's sidebar: only you and your agents
+    will see them." A second line counts what can't go in and stays. A private
+    folder under the pointer shows the first part, or "No file changes who sees
+    it".
+  - One toast reports the result: "3 files and 1 folder moved to "Design"", or
+    "2 of 3 moved to "Drafts"" with a line for each reason, such as "1 file left
+    out: only the owner can move a file into a private folder". What went leaves the
+    selection, and what stayed is still selected.
+  - In search results the items can come from different folders. The picker then
+    opens at the root, and what is already in the chosen folder is left out.
 
 ## Lifecycle
 
@@ -801,13 +853,14 @@ sidebar's **Artifacts** row sits under Threads.
   - A private folder carries the lock of a private file, in the list and beside
     its name in the breadcrumb, and its accessible name says "private folder".
     It sorts by name among the team's.
-  - A folder's `...` menu: Edit…, Move to…, Copy link, Copy ID, Delete… .
-    Edit, Move, and Delete are for members. Edit, New folder, and Private folder
+  - A folder's `...` menu: Select, Edit…, Move to…, Copy link, Copy ID, Delete… .
+    Select, Edit, Move, and Delete are for members. Edit, New folder, and Private folder
     open one dialog, with the [color](#folder-colors) beside the name as in the
     List dialog. Editing sends only what changed, so it doesn't undo a
     teammate's change to the other one.
   - Files and folders [move](#moving-within-the-project) by drag and drop or
     from their `...` menu.
+  - Members can [select several](#selecting-several) files and folders.
   - An empty folder says "This folder is empty" and offers New document and
     New folder. In a private one it says who sees what is added.
   - When a focused file or folder leaves the page (moved or deleted), focus
@@ -863,8 +916,8 @@ sidebar's **Artifacts** row sits under Threads.
   **Write the first document**. A filter or search with no match shows
   an unframed message with **Clear filters**, which resets search, Type, and owner, keeps the sort, and moves
   focus to the search box.
-- **The `...` menu:** Pin/Unpin, Move to…, Copy link, Copy ID,
-  Delete…. Move and Delete are for members. Delete asks first, since there is no undo, and
+- **The `...` menu:** Select, Pin/Unpin, Move to…, Copy link, Copy ID,
+  Delete…. Select, Move and Delete are for members. Delete asks first, since there is no undo, and
   says the artifact's version history and comments go with it.
 - **Opening an artifact** uses the existing full-page route. A project
   artifact has no "Back to task" button: the name is followed by an
@@ -898,6 +951,44 @@ sidebar's **Artifacts** row sits under Threads.
   get Move to… in that menu and Delete… at its bottom; everyone gets Copy link.
   Deleting from the full page goes to the Artifacts page (the artifact's
   folder, if it has one) before the delete is sent, so the page never shows "Artifact not found".
+
+### Selecting several
+
+OS-3503. Members select files and folders in the grid and the list, and move or
+delete them together. Viewers can't select. With nothing selected the page looks
+as it did before.
+
+- **With a mouse**, as on the task table: Cmd or Ctrl click adds or removes an
+  item, and Shift click selects the range from the first one. An item's checkbox
+  does the same. It takes the icon's place on hover and keyboard focus, and on
+  every item while something is selected. A plain click still opens the item. So
+  for members Cmd click no longer opens a new tab. Middle click and the
+  browser's own menu still do.
+- **With the keyboard:** Shift + an arrow moves focus to the next or previous
+  item, in reading order in the grid too, and selects from where the selection
+  started to there. With nothing selected, it starts at the focused item. On the
+  toolbar, an item's own buttons or another control the keys do nothing. Space on a focused
+  checkbox toggles it. Escape clears the selection, and Cmd/Ctrl + Backspace
+  opens the delete confirm. None of them work in a text field or while a dialog
+  or menu is open.
+- **On touch** there is no hover, so **Select** in an item's `...` menu starts.
+  While something is selected, every item shows its checkbox and a tap selects
+  instead of opening.
+- **Toolbar.** The task table's floating toolbar (`SelectionToolbar`) shows from
+  the first selected item, with "3 selected", **Move to…**, **Delete**, and
+  **Clear selection**. On phones it sits above the bottom navigation. Above 100
+  items Move and Delete are disabled, and their tooltip says why. Cmd/Ctrl +
+  Backspace and a drag of more than 100 do nothing but say it in a toast.
+- **What ends it.** Opening another folder clears the selection. An item that
+  leaves the page, by a filter, a search, or a teammate's move, leaves the
+  selection too, and is not selected again when it comes back. While a filter or
+  search still loads, nothing is dropped.
+- **Delete** asks once and counts: "Delete 3 files and 1 folder?" It says what
+  goes with the files, that only empty folders are deleted, and that it can't be
+  undone. The dialog waits for the answer. What couldn't be deleted stays
+  selected, and one toast says how many and why, as for a
+  [move](#several-at-once).
+- After Clear selection, focus goes back to the item the selection started from.
 
 ## Threads
 
@@ -1103,17 +1194,23 @@ alias for existing scripts.
 - `upload-image` still takes a task: project files belong to the project, so
   any task of it works for a project artifact's images.
 - `replace <id> …` (unchanged rules)
-- `move <id> (--to-task <ref> | --to-project | --to-folder <folderId> | --to-root)`.
+- `move <id...> (--to-task <ref> | --to-project | --to-folder <folderId> | --to-root)`.
   `--to-project` leaves a project artifact in its folder; `--to-root` takes it out.
 - `pin <id>`, `unpin <id>`
 - `versions <id>`, `restore <id> --version <versionId>` (OS-2864). `get
   --version` prints that version's name and content.
-- `delete <id>`
+- `delete <id...>`
+- `move`, `delete`, `folders move`, and `folders delete` take up to 100 IDs
+  (OS-3503). One ID calls the same mutation and prints the same output as
+  before. [Several](#several-at-once) print what went and what stayed, as
+  `{ moved, failed }` or `{ removed, failed }` with `--json`, and the command
+  exits 1 if anything stayed. Files and folders have their own commands, so one
+  call can't mix them.
 - `threads <id>`: the threads about the artifact ([artifact sidebar](#artifact-sidebar)).
 - `folders list [--parent <folderId>]`, `folders create --name <name>
   [--parent <folderId>] [--color <hex>] [--private]`, `folders update <folderId>
-  [--name <name>] [--color <hex> | --clear-color]`, `folders delete <folderId>`
-  (OS-3495), and `folders move <folderId> (--to-folder <folderId> | --to-root)`
+  [--name <name>] [--color <hex> | --clear-color]`, `folders delete <folderId...>`
+  (OS-3495), and `folders move <folderId...> (--to-folder <folderId> | --to-root)`
   (OS-3496). `update` replaced `rename` before either shipped and, as for Lists,
   needs at least one change (OS-3509). `list` shows one level; without
   `--parent`, the root's folders. It marks a private folder with `private` and
@@ -1146,6 +1243,12 @@ new name and, for existing configs, its old `*_task_artifact*` name
   agents can scan artifacts without fetching content.
 - `move_artifact`: `taskId: null` moves to the project. `folderId` moves to a
   folder, or to the root with null, and needs no `taskId` (OS-3496).
+- `move_artifact`, `delete_artifact`, `move_artifact_folder`, and
+  `delete_artifact_folder` take one ID, or up to 100 as `artifactIds` or
+  `folderIds` (OS-3503). Passing both, or neither, is invalid. One ID answers as
+  before. [Several](#several-at-once) answer `{ moved, failed }` or
+  `{ removed, failed }`, and the call succeeds even if some items stayed. No new
+  tools: each one would add to every agent's context.
 - OS-2860 shipped `create_artifact`'s `project` and `preview`, `preview` on
   `update_artifact`, and the project list, which returns its first 100
   artifacts. OS-2861 added `visibility` to both, which on create implies
