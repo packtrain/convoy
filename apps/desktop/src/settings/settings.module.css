@@ -56,6 +56,10 @@
   color-scheme: light;
   --background: #f8f8f5;
   --foreground: #232826;
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --accent: #e9ebe6;
+  --accent-foreground: var(--foreground);
   --card: #fff;
   --muted: #f3f4f1;
   --muted-foreground: #656b69;

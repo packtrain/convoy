@@ -44,7 +44,8 @@ async function settings(t, scene = {}) {
           case "signOut": window.signedOut = window.removed = true; return {};
           case "pause": window.paused = input.paused; return {};
           case "registered": return { folder: "/code/api" };
-          case "folder": window.events.push("folder"); return { folder: input.picked ?? "/new", identity: "7:7" };
+          case "add": if (input.project.folder === "/suggested") throw "Use Change to choose a folder for this project."; window.added = input.project; return {};
+          case "folder": window.events.push("folder"); return { folder: input.picked ?? scene.suggested ?? "/new", identity: "7:7" };
           case "connect": window.connected = input.project; return { profileKey: "api", folder: "/code/api" };
           case "plugin:dialog|open": return window.pick ?? "/new";
           // The backend's answers by function name, through Tauri's fetch: one chunk that ends in 0, then an end marker.
@@ -452,4 +453,41 @@ test("offline checks retain the running version and retry without offering a dow
   await result;
   await page.getByText("Version 1.0.0", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Update service" }).count(), 0);
+});
+
+// The older profile test reconnects a saved folder. Only Connect workspace suggests a new one.
+test("Connect workspace keeps failures and pause warnings inside its dialog", async t => {
+  const personal = { ...accessible.at(-1), organizationName: "Personal", organizationSlug: "personal" };
+  const { page } = await manage(t, {
+    suggested: "/suggested",
+    accessible: [...accessible, { ...personal, _id: "p6", name: "Stash" }, { ...personal, _id: "p7", name: "Daily Tasks" }],
+  });
+  const trigger = page.getByRole("button", { name: "Connect workspace" });
+  const dialog = page.getByRole("dialog", { name: "Connect workspace" });
+  const connect = dialog.getByRole("button", { name: "Connect", exact: true });
+  await trigger.click();
+  await dialog.waitFor();
+  const organization = dialog.getByRole("combobox", { name: "Organization" });
+  const workspace = dialog.getByRole("combobox", { name: "Workspace" });
+  await organization.click();
+  await page.getByRole("option", { name: "Personal" }).click();
+  await workspace.click();
+  assert.deepEqual(await page.getByRole("option").allInnerTexts(), ["Daily Tasks", "Stash"]);
+  await page.keyboard.press("Escape");
+  await connect.click();
+  await dialog.getByText("Use Change to choose a folder for this project.").waitFor();
+  await dialog.getByText("Change…").click();
+  await dialog.getByText("/new").waitFor();
+  assert.equal(await page.getByRole("alert").count(), 0);
+  await connect.click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(await page.evaluate(() => window.added), { id: "p7", folder: "/new", identity: "7:7" });
+  await trigger.press("Enter");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement?.textContent === "Connect workspace");
+
+  const paused = await manage(t, { paused: true });
+  await paused.page.getByText("Connect workspace").click();
+  await paused.page.getByRole("dialog").getByText(/Resume Convoy/).waitFor();
+  assert.equal(await paused.page.getByRole("combobox").count(), 1);
 });

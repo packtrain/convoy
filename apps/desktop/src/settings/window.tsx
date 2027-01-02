@@ -16,6 +16,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "../../../web/components/ui/select";
+import { Dialog } from "radix-ui";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { invoke } from "@tauri-apps/api/core";
@@ -128,7 +129,7 @@ export function useComputer(computer: ConfigInfo["computer"], activity: boolean)
       window.removeEventListener("focus", focus);
     };
   }, [computer, revision]);
-  async function run(work: () => Promise<unknown>) {
+  async function run(work: () => Promise<unknown>, onError: (message: string) => void = setError) {
     if (busy) return;
     setBusy(true);
     setError("");
@@ -136,7 +137,7 @@ export function useComputer(computer: ConfigInfo["computer"], activity: boolean)
       await work();
       refresh((n) => n + 1);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      onError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       setBusy(false);
     }
@@ -653,82 +654,108 @@ export const isSameProject = (accessible: Accessible, { projectId, profileKey }:
 export function Connect({ state, connected, reload }: { state: State; connected: DesktopProject[]; reload: () => Promise<unknown> }) {
   const [id, choose] = useState<string>();
   const [picked, pick] = useState<string>();
-  const connectTrigger = useReturnFocus(id !== undefined);
-  function close() {
-    choose(undefined);
-    pick(undefined);
-  }
-  const projects = state.account?.accessible.filter((p) => !connected.some((project) => isSameProject(p, project))) ?? [];
+  const [error, setError] = useState("");
+  const projects = (state.account?.accessible ?? [])
+    .filter((p) => !connected.some((project) => isSameProject(p, project)))
+    .sort((a, b) => a.organizationName.localeCompare(b.organizationName) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const organizations = new Map(projects.map((p) => [p.organizationSlug, p.organizationName]));
   const project = id ? projects.find((p) => p._id === id) : projects[0];
-  if (id === undefined)
-    return (
-      <Button ref={connectTrigger} size="sm" disabled={!state.account || state.busy} onClick={() => choose(projects[0]?._id ?? "")}>
-        Connect workspace
-      </Button>
-    );
+
+  const slug = project?.organizationSlug ?? projects[0]?.organizationSlug;
+  const workspaces = projects.filter((p) => p.organizationSlug === slug);
+
+  function select(value?: string) {
+    choose(value);
+    pick(undefined);
+    setError("");
+  }
+
+  function changeFolder() {
+    void state.run(async () => {
+      const folder = await open({ directory: true });
+      if (folder) {
+        pick(folder);
+        setError("");
+      }
+    }, setError);
+  }
+
+  function connect() {
+    if (!project || state.paused) return;
+    setError("");
+    void state.run(async () => {
+      const folder = await desktopRequest<{ folder: string; identity: string }>({
+        op: "folder",
+        name: project.name,
+        picked,
+      });
+      await state.request({ op: "add", project: { id: project._id, ...folder } });
+      await reload();
+      select();
+    }, setError);
+  }
+
   return (
-    <div className="group-card mt-3 w-full p-4" onKeyDown={event=>{
-      if(event.key==="Escape" && !event.defaultPrevented && !state.busy) close();
+    <Dialog.Root open={id !== undefined} onOpenChange={(show) => {
+      if (!state.busy) select(show ? projects[0]?._id ?? "" : undefined);
     }}>
-      <Picker
-        id="project"
-        label="Connect workspace"
-        value={project?._id ?? ""}
-        options={projects.map((p) => ({ id: p._id, label: p.organizationName + " / " + p.name }))}
-        onChange={(value) => {
-          choose(value);
-          pick(undefined);
-        }}
-      />
-      {project && (
-        <div className="line">
-          <div className="min-w-0 flex-1">
-            Convoy can read and edit files in this folder.<p>{picked ?? state.account?.location + "/" + project.name}</p>
-          </div>
-          <Button
-            variant="quiet"
-            size="sm"
-            onClick={() =>
-              void state.run(async () => {
-                const folder = await open({ directory: true });
-                if (folder) pick(folder);
-              })
-            }
-          >
-            Change…
-          </Button>
-        </div>
-      )}
-      <div className="flex justify-end gap-2 pt-3">
-        <Button
-          size="sm"
-          variant="quiet"
-          disabled={state.busy}
-          onClick={close}
+      <Dialog.Trigger asChild>
+        <Button size="sm" disabled={!state.account || state.busy}>Connect workspace</Button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-20 bg-black/40" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="fixed top-1/2 left-1/2 z-20 grid max-h-[calc(100vh-2rem)] w-[min(30rem,calc(100vw-2rem))] -translate-1/2 gap-4 overflow-y-auto rounded-2xl border bg-background p-5 text-sm text-foreground shadow-lg [overflow-wrap:anywhere]"
         >
-          Cancel
-        </Button>
-        {project && (
-          <Button
-            size="sm"
-            disabled={state.busy || state.paused}
-            onClick={() =>
-              void state.run(async () => {
-                const folder = await desktopRequest<{ folder: string; identity: string }>({
-                  op: "folder",
-                  name: project.name,
-                  picked,
-                });
-                await state.request({ op: "add", project: { id: project._id, ...folder } });
-                await reload();
-                close();
-              })
-            }
-          >
-            {state.busy ? "Connecting…" : state.paused ? "Resume to connect" : "Connect"}
-          </Button>
-        )}
-      </div>
-    </div>
+          <Dialog.Title className="mb-0! text-base font-semibold">Connect workspace</Dialog.Title>
+          <fieldset disabled={state.busy} className="grid grid-cols-1 min-w-0 gap-4">
+            {organizations.size > 1 && (
+              <Picker
+                id="organization"
+                label="Organization"
+                options={Array.from(organizations, ([id, label]) => ({ id, label }))}
+                value={slug}
+                onChange={(next) => select(projects.find((p) => p.organizationSlug === next)?._id)}
+              />
+            )}
+            {projects.length ? (
+              <Picker
+                id="project"
+                label={organizations.size === 1 ? `Workspace in ${organizations.get(slug)}` : "Workspace"}
+                placeholder="Choose a workspace"
+                value={project?._id ?? ""}
+                options={workspaces.map((p) => ({ id: p._id, label: p.name }))}
+                onChange={select}
+              />
+            ) : (
+              <p>No more workspaces to connect.</p>
+            )}
+            {project && (
+              <div className="flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  Convoy can read and edit files in this folder.
+                  <p className="mt-1 select-text text-muted-foreground">{picked ?? state.account?.location + "/" + project.name}</p>
+                </div>
+                <Button variant="quiet" size="sm" onClick={changeFolder}>Change…</Button>
+              </div>
+            )}
+            {state.offline && <p role="alert" className="text-warning">Couldn’t refresh workspaces. Check your connection.</p>}
+            {state.paused && <p role="alert" className="text-warning">Resume Convoy to connect a workspace.</p>}
+            {error && <div role="alert" className="text-[13px] text-destructive">{error}</div>}
+            <div className="flex justify-end gap-2">
+              <Dialog.Close asChild>
+                <Button size="sm" variant="quiet">Cancel</Button>
+              </Dialog.Close>
+              {project && (
+                <Button size="sm" disabled={state.paused} onClick={connect}>
+                  {state.busy ? "Connecting…" : "Connect"}
+                </Button>
+              )}
+            </div>
+          </fieldset>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

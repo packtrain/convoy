@@ -298,6 +298,17 @@ running threads (OS-3358). Each project has one row, however it was connected:
 in Desktop, on the web or with the CLI (OS-3415). Projects that run only on another
 computer or in a separate dev container aren't listed.
 
+Connect workspace opens a modal in Workspaces. It lists only organizations
+with unconnected workspaces. If just one qualifies, its name appears in the
+workspace label. Otherwise, choose an organization to see its workspaces.
+Both lists sort by name. Changing organizations selects the first workspace
+and resets the folder and any error. The modal shows the workspace,
+the full folder path and what Convoy can edit. Folder picker errors, connection
+failures and pause warnings stay in the dialog. A failed attempt keeps both
+choices for retry. Cancel or Escape discards them. While connecting, the
+dialog stays open and disables edits. This Settings change uses the existing
+connection operation and needs no new CLI command.
+
 Every row has the same menu, in this order: Open in Convoy, Show in Finder,
 Change folder, Folder permissions and Disconnect. Reconnect replaces Disconnect
 on a disconnected project. Change folder opens the native folder picker, then a
