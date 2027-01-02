@@ -108,6 +108,9 @@ and retry re-attempts creation.
   or commit with that name wins.
   The fetch never prompts (`GIT_TERMINAL_PROMPT=0`): a missing login fails it.
   [Why the fetch failed](#why-the-fetch-failed) lists what the thread then says.
+  It skips submodules (`--no-recurse-submodules`, CLI 0.299.0+, OS-3487). Git
+  otherwise also fetches every checked-out submodule that the new commits move,
+  and one it can't reach fails the command after the base branch has arrived.
 - Location (v1, not configurable): sibling folder
   `<repoDirname>/<repoName>-worktrees/<branch-with-slashes-as-dashes>`.
 - The path it returns is the folder's realpath, the spelling `git worktree
@@ -964,6 +967,19 @@ OS-3401). The failure card splits it there, so an older web app shows it too.
 - Anything else keeps git's line alone: a deleted base branch (above), a
   certificate or host key git doesn't trust, a 5xx answer.
 
+**A dropped connection gets one more try** (CLI 0.299.0+, OS-3487). When the
+remote resets or closes the connection, before it answers or midway through the
+download, the CLI runs the fetch again at once, with its own 2 minutes. Nobody
+is there to press Retry for a thread an automation or a recurring task started.
+Only the second failure reaches the thread.
+
+- `DROPPED` in `worktrees.ts` lists the wordings: those of ssh and curl, and of
+  curl's TLS libraries (OpenSSL, GnuTLS, Git for Windows' Schannel), which each
+  name a cut connection differently.
+- The CLI doesn't repeat a refused login, an unknown host, a refused connection,
+  a 5xx answer or a timeout, curl's own included. That holds when a dropped
+  connection follows the cause in git's output, as behind an SSH proxy.
+
 The thread never starts from the old local copy instead.
 
 ### Working Directory Selector
@@ -1049,7 +1065,8 @@ every row, header included, past a phone viewport. The right pane is the file tr
   `components/custom/diff/patch-file-sections.tsx`, shared with the thread
   Changes tab, see `cli-thread-run-diffs.md` → UI): sticky header with
   chevron, path and ±counts, the `@pierre/diffs` patch below, mounted lazily
-  as it scrolls into view. Files come from the patch itself
+  as it scrolls into view. [Generated files](cli-thread-run-diffs.md#generated-files)
+  start folded. Files come from the patch itself
   (`splitRunPatch` / `parseRunPatchFiles`, `--no-renames`). Binary files show
   a note instead of a diff; a clean tree shows the "No uncommitted changes"
   empty state. Where the scope switch is shown, it carries a "Show changes vs

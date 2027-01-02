@@ -33,27 +33,28 @@ describe("integrations.github.reviews.submit", () => {
       ...target,
       headSha: "head-1",
       event: "approve",
-      body: "  Looks good  ",
+      body: "\n    Looks good  ",
       comments: [
-        { path: "src/a.ts", line: 3, side: "RIGHT", body: "Nice" },
+        { path: "src/a.ts", line: 3, side: "RIGHT", body: "\n    nice();\n" },
         { path: "src/a.ts", line: 1, side: "LEFT", body: "Why remove this?" },
       ],
     });
+    // Indentation at the start is Markdown, an indented code block; blank lines around the text go (OS-3490).
     expect(github.state.reviewRequests).toEqual([
       {
         number: 1,
         commit_id: "head-1",
         event: "APPROVE",
-        body: "Looks good",
+        body: "    Looks good",
         comments: [
-          { path: "src/a.ts", line: 3, side: "RIGHT", body: "Nice" },
+          { path: "src/a.ts", line: 3, side: "RIGHT", body: "    nice();" },
           { path: "src/a.ts", line: 1, side: "LEFT", body: "Why remove this?" },
         ],
       },
     ]);
-    expect(result.review).toMatchObject({ author: "maya", state: "approved", body: "Looks good" });
+    expect(result.review).toMatchObject({ author: "maya", state: "approved", body: "    Looks good" });
     expect(result.comments.map(({ path, line, side, body, outdated }) => ({ path, line, side, body, outdated }))).toEqual([
-      { path: "src/a.ts", line: 3, side: "RIGHT", body: "Nice", outdated: false },
+      { path: "src/a.ts", line: 3, side: "RIGHT", body: "    nice();", outdated: false },
       { path: "src/a.ts", line: 1, side: "LEFT", body: "Why remove this?", outdated: false },
     ]);
   });

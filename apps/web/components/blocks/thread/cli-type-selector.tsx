@@ -1,8 +1,8 @@
 "use client";
 
-import { Fragment, useCallback, useId, useRef, useState } from "react";
+import { Fragment, useCallback, useId, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { AlertTriangle, CheckIcon, ChevronDown, Copy, Info, Star } from "lucide-react";
+import { AlertTriangle, CheckIcon, ChevronDown, CircleArrowUp, Copy, Info, Star } from "lucide-react";
 import { toast } from "sonner";
 import {
   SheetMenu,
@@ -31,6 +31,7 @@ import {
   joinCliModelKey,
   getCliProviderNotice,
   getCliTriggerLabel,
+  getCliUpdateCommand,
   getDefaultCliModel,
   isCliSelectable,
   renderCliIcon,
@@ -98,6 +99,28 @@ interface CliTypeSelectorProps {
 
 /** Model lists longer than this get a filter input above them. */
 const MODEL_SEARCH_THRESHOLD = 10;
+
+/** A menu row that copies a shell command and keeps the menu open, with the separator under it. */
+function CopyCommandRow({ command, copied, className, children, ...props }: { command: string; copied: string; className?: string; children: ReactNode; "aria-label"?: string }) {
+  const copy = async () => {
+    try {
+      // Undefined on a plain-HTTP install, which throws here too.
+      await navigator.clipboard.writeText(command);
+      toast.success(copied);
+    } catch {
+      toast.error(`Could not copy. Run: ${command}`);
+    }
+  };
+  return (
+    <>
+      <SheetMenuItem {...props} className={cn("cursor-pointer gap-1.5 text-xs", className)} onSelect={(event) => event.preventDefault()} onClick={() => void copy()}>
+        {children}
+        <Copy aria-hidden className="ml-auto size-3.5 text-muted-foreground" />
+      </SheetMenuItem>
+      <SheetMenuSeparator />
+    </>
+  );
+}
 
 export function CliTypeSelector({
   value,
@@ -286,21 +309,26 @@ export function CliTypeSelector({
     const providerNotice = getCliProviderNotice(slug, availableClis, selectedModel?.key);
     const loginCommand = getCliLoginCommand(getAvailableCli(availableClis, slug));
     const loginSection = loginCommand ? (
-      <>
-        <SheetMenuItem
-          aria-label={`Copy ${loginCommand}`}
-          className="cursor-pointer gap-1.5 text-xs"
-          onSelect={(event) => event.preventDefault()}
-          onClick={() => void navigator.clipboard?.writeText(loginCommand).then(() => toast.success("Login command copied"), () => {})}
-        >
-          <AlertTriangle aria-hidden className="size-3.5 text-warning" />
-          <span id={runtimeNoticeIds(slug).login} className="whitespace-nowrap">
-            <span className="text-warning">{CLI_SIGNED_OUT_LABEL}</span> · <code className="font-mono text-foreground">{loginCommand}</code>
+      <CopyCommandRow command={loginCommand} copied="Login command copied" aria-label={`Copy ${loginCommand}`}>
+        <AlertTriangle aria-hidden className="size-3.5 text-warning" />
+        <span id={runtimeNoticeIds(slug).login} className="whitespace-nowrap">
+          <span className="text-warning">{CLI_SIGNED_OUT_LABEL}</span> · <code className="font-mono text-foreground">{loginCommand}</code>
+        </span>
+      </CopyCommandRow>
+    ) : null;
+    const updateCommand = modelOptions.some((option) => option.updateTo) ? getCliUpdateCommand(slug) : undefined;
+    const installed = getAvailableCli(availableClis, slug)?.version;
+    const updateSection = updateCommand ? (
+      <CopyCommandRow command={updateCommand} copied="Update command copied" className="items-start [&>svg]:mt-0.5">
+        <CircleArrowUp aria-hidden className="size-3.5 text-muted-foreground" />
+        <span className="min-w-0">
+          <span className="sr-only">Copy command. </span>
+          <span className="block">{`This machine has ${CLI_TYPE_MAP[slug]} ${installed}.`}</span>{" "}
+          <span className="block">
+            Run <code className="font-mono whitespace-nowrap">{updateCommand}</code>, then reconnect it.
           </span>
-          <Copy aria-hidden className="ml-auto size-3.5 text-muted-foreground" />
-        </SheetMenuItem>
-        <SheetMenuSeparator />
-      </>
+        </span>
+      </CopyCommandRow>
     ) : null;
     const providerSection = providerNotice ? (
       <>
@@ -362,8 +390,13 @@ export function CliTypeSelector({
             onCliModelChange?.(keyedValue(model, activeKey) ?? model);
           }}
         >
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
             <span>{option?.label ?? model}</span>
+            {option.updateTo ? (
+              <span className="w-full text-xs text-muted-foreground">
+                {`Works best with ${CLI_TYPE_MAP[slug]} ${option.updateTo} or later.`}
+              </span>
+            ) : null}
             {modelTooltip ? (
               <TooltipExt content={modelTooltip}>
                 <span
@@ -575,6 +608,7 @@ export function CliTypeSelector({
       );
       return (
         <>
+          {matches.some((option) => option.updateTo) ? updateSection : null}
           {searchInput}
           {matches.length > 0 ? (
             matches.map(renderModelItem)
@@ -661,6 +695,7 @@ export function CliTypeSelector({
     return (
       <>
         {loginSection}
+        {updateSection}
         {providerSection}
         {lastUsedAbove}
         {effortOptions.length > 0 ? (
@@ -819,6 +854,7 @@ export function CliTypeSelector({
             });
             const isLocked = !isAllowedCliType(slug);
             const isDisabled = isLocked || !isAdvertised(slug);
+            const outdated = modelOptions.some((option) => option.updateTo);
             const signedOut = getCliLoginCommand(getAvailableCli(availableClis, slug)) !== undefined;
             const row = (
               <div className="flex w-full items-center justify-between gap-2">
@@ -839,8 +875,8 @@ export function CliTypeSelector({
                   disabled={disabled || isDisabled}
                   triggerClassName={cn(value === slug && "bg-accent/50")}
                   contentDescribedBy={runtimeNoticeDescription(slug)}
-                  // The login line sets its own width (OS-2654).
-                  contentClassName={cn("max-h-[70vh] overflow-y-auto", signedOut ? "w-max min-w-56" : "w-56")}
+                  // The login line sets its own width (OS-2654); a version note fits on one line at w-72 (OS-3488).
+                  contentClassName={cn("max-h-[70vh] overflow-y-auto", outdated ? "w-72" : signedOut ? "w-max min-w-56" : "w-56")}
                   trigger={row}
                 >
                   {renderRuntimeOptions(slug, disabled || isDisabled)}

@@ -1821,10 +1821,11 @@ describe("PullRequestReader reviews (OS-2186)", () => {
     linkedAs("maya");
     submitReview.mockResolvedValue({ review: review("commented"), comments: [posted(81, "Typo")] });
     fireEvent.click(await openDiffConnected());
-    writeLineComment("Typo");
+    // An indented code block keeps its first line's indentation (OS-3490).
+    writeLineComment("\n    typo();\n");
     fireEvent.click(screen.getByRole("button", { name: "Add single comment" }));
     await waitFor(() =>
-      expect(submitReview).toHaveBeenCalledWith({ ...target, headSha: "head-1", event: "comment", body: "", comments: [{ path: "src/search.ts", line: 1, side: "RIGHT", body: "Typo" }] })
+      expect(submitReview).toHaveBeenCalledWith({ ...target, headSha: "head-1", event: "comment", body: "", comments: [{ path: "src/search.ts", line: 1, side: "RIGHT", body: "    typo();" }] })
     );
     await waitFor(() => expect(screen.queryByRole("textbox", { name: "Line comment" })).toBeNull());
     expect(screen.getByText("Typo")).toBeTruthy();
@@ -1971,11 +1972,90 @@ describe("PullRequestReader reviews (OS-2186)", () => {
     expect(screen.getByRole("tab", { name: "Diff" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.queryByRole("dialog", { name: "Finish your review" })).toBeNull();
 
+    // A jump to a comment that is being edited lands in its editor, with the new text kept.
+    fireEvent.click(screen.getByRole("button", { name: "Edit pending comment" }));
+    writeLineComment("Rename this, please");
+    fireEvent.click(reviewButton());
+    fireEvent.click(within(popover()).getByRole("button", { name: /^Pending comments/ }));
+    fireEvent.click(within(popover()).getByRole("button", { name: "Go to comment on src/search.ts" }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    const editing = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Line comment" });
+    expect(document.activeElement).toBe(editing);
+    expect(editing.value).toBe("Rename this, please");
+
     fireEvent.click(reviewButton());
     fireEvent.change(within(popover()).getByRole("textbox", { name: "Review comment" }), { target: { value: "Overall fine" } });
     fireEvent.click(within(popover()).getByRole("button", { name: "Discard review" }));
     expect(screen.queryByText("Pending")).toBeNull();
     expect(localStorage.getItem("convoy:github:review-draft:org:WEB:repo_1:7:42")).toBeNull();
+  });
+
+  // Apart from the popover test above: that one's file is never folded, so its jump can't fail this way.
+  test("a generated file starts folded, and a jump to its comment unfolds it on a fresh Diff tab (OS-3489)", async () => {
+    linkedAs("maya");
+    Element.prototype.scrollIntoView = vi.fn();
+    const lock = { path: "pnpm-lock.yaml", status: "modified", additions: 1, deletions: 0, sha: "blob-3", patch: "@@ -0,0 +1 @@\n+left-pad" };
+    readDiff.mockResolvedValue({ ...diff, changedFiles: 2, files: [diff.files[0], lock] });
+    readOverview.mockResolvedValue({ ...overview, reviewComments: [{ ...posted(90, "Is this needed?"), path: "pnpm-lock.yaml" }] });
+    await openDiffConnected();
+    expect(screen.queryByText(/\+left-pad/)).toBeNull();
+    // The header counts the comments the fold hides.
+    expect(await screen.findByTitle("1 comment")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "pnpm-lock.yaml Generated", description: "1 comment" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "pnpm-lock.yaml Generated" }));
+    expect(screen.getByText(/\+left-pad/)).toBeTruthy();
+    expect(screen.getByText("Is this needed?")).toBeTruthy();
+    expect(screen.queryByTitle("1 comment")).toBeNull();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Comment on line 1" })[1]);
+    writeLineComment("Why this one?");
+    fireEvent.click(screen.getByRole("button", { name: "Start a review" }));
+    openTab("Overview");
+    fireEvent.click(reviewButton());
+    const list = within(popover()).getByRole("region", { name: "Pending comments" });
+    fireEvent.click(within(list).getByRole("button", { name: /^Pending comments/ }));
+    // As far down a long diff: the browser never reports the file as near the viewport.
+    vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+    const watchers = new Map<object, () => void>();
+    const resizeFiles = () => watchers.forEach((callback) => callback());
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private callback: () => void) {}
+      observe(element: Element) { if (element.tagName === "SECTION") watchers.set(this, this.callback); }
+      unobserve() {}
+      disconnect() { watchers.delete(this); }
+    });
+    fireEvent.click(within(list).getByRole("button", { name: "Go to comment on pnpm-lock.yaml" }));
+    await waitFor(() => expect((vi.mocked(Element.prototype.scrollIntoView).mock.contexts.at(-1) as HTMLElement | undefined)?.dataset.pendingComment).toBeTruthy());
+    expect(screen.getByText(/\+left-pad/)).toBeTruthy();
+    expect(screen.getByText("Why this one?")).toBeTruthy();
+    // Focus lands on the comment and stays there once the popover has closed.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "Pending comment on line 1" }));
+    // The files above grow as they render, so the jump keeps the comment in view until the reader scrolls.
+    const scrolls = () => vi.mocked(Element.prototype.scrollIntoView).mock.calls.length;
+    const before = scrolls();
+    resizeFiles();
+    expect(scrolls()).toBe(before + 1);
+    fireEvent.wheel(screen.getByText("Why this one?"));
+    resizeFiles();
+    expect(scrolls()).toBe(before + 1);
+
+    // Scrolling before the jump's first frame cancels it.
+    fireEvent.click(reviewButton());
+    fireEvent.click(within(popover()).getByRole("button", { name: /^Pending comments/ }));
+    fireEvent.click(within(popover()).getByRole("button", { name: "Go to comment on pnpm-lock.yaml" }));
+    fireEvent.wheel(document.body);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    resizeFiles();
+    expect(scrolls()).toBe(before + 1);
+
+    // The jump is done: Refresh doesn't repeat it, and neither does coming back to the tab.
+    fireEvent.click(screen.getByRole("button", { name: "Refresh from GitHub" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "pnpm-lock.yaml Generated" }).getAttribute("aria-expanded")).toBe("false"));
+    openTab("Overview");
+    openTab("Diff");
+    expect(screen.getByRole("button", { name: "pnpm-lock.yaml Generated" }).getAttribute("aria-expanded")).toBe("false");
+    vi.unstubAllGlobals();
   });
 
   test("Mod+Enter in the review comment submits, as the button's hint says", async () => {

@@ -110,6 +110,8 @@ export function PullRequestReader({
   const [seed, setSeed] = useState<string>();
   const showTab = (next: PullRequestTab) => {
     setTab(next);
+    // A jump is for this visit only; `onJump` sets it again after this.
+    setReveal(null);
     onTabChange?.(next);
   };
   // The pending comment the review popover jumped to.
@@ -132,7 +134,11 @@ export function PullRequestReader({
   const pr: PullRequestView | null = stored ?? (readable ? heldPr : null);
   const stackLayers = useStackLayers(pr?.stack ? { projectId, repositoryId, stackId: pr.stack.id } : null);
   const layers = stackLayers ?? [];
-  const load = () => setRequest((value) => value + 1);
+  const load = () => {
+    setRequest((value) => value + 1);
+    // The reload mounts the diff again, which would repeat a finished jump.
+    setReveal(null);
+  };
   /** Counts auto-merge writes, so a merge status re-read that began before one doesn't undo it. */
   const autoMergeWrites = useRef(0);
   // GitHub's answer to a write patches the held Overview, so it updates without another read.

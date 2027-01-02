@@ -114,6 +114,54 @@ machine, not only the profile's assigned key
   and Bedrock. Resuming a session on another provider is not verified yet
   (thinking-block signatures, cold prompt cache).
 
+## Recommended Claude Code version (OS-3488)
+
+Anthropic's docs name a Claude Code version for each new model: "Use Claude
+Code v2.1.354 or later with Opus 5.6", "Fable 5.2 requires Claude Code v2.1.321
+or later" ([model configuration](https://code.claude.com/docs/en/model-config)).
+The versions live in `RECOMMENDED_CLAUDE_CODE_VERSIONS`
+(`convex/cli/lib/runtimes/claudeCode/models.ts`), which has an entry for every
+slot: a new slot names its version, or `undefined` when Anthropic documents
+none.
+
+- When the machine's Claude Code is older, the model's row in the picker adds
+  a muted line: "Works best with Claude Code 2.1.354 or later." The row stays
+  selectable.
+- When at least one model has that line, the Claude Code menu opens with a row
+  that copies `claude update`: "This machine has Claude Code 2.1.340. Run
+  `claude update`, then reconnect it." It says to reconnect because the CLI
+  reads the version only when it connects. A model search keeps the row while
+  a result has the line.
+- An unknown version, or no machine, shows nothing. Last used and Favorites
+  rows, the closed trigger and the `@` menu don't show the note.
+- The option carries the version as `updateTo`, computed from
+  `availableClis[].version`, which the picker already has. There is no extra
+  query.
+- Claude Code only. Codex needs its own recommended versions first.
+- No CLI command and no MCP field: the note adds no action, and
+  `convoy profiles list` already prints each machine's Claude Code version.
+
+The note says "works best with" because an older version often still runs the
+model. Measured on 2027-01-01 with real Claude Code versions:
+
+- Opus 5.6 answered on 2.1.340, on Bedrock and on a Claude sign-in. On
+  Bedrock its output limit was 32k tokens; 2.1.354 gave 128k.
+- Anthropic's API refuses a version below its own minimum: "API Error: 400
+  Claude Code 2.1.270 does not support this model; version 2.1.323 or newer is
+  required. Run 'claude update', …". Claude Code returns that text as the run's
+  result.
+- Those minimums are set on the server and depend on the provider, so Convoy
+  doesn't store them. Claude Code 2.1.150 got these:
+
+| Model | Documented | Minimum on Bedrock | Minimum on a Claude sign-in |
+|---|---|---|---|
+| Opus 5.6 | 2.1.354 | 2.1.323 | none, it ran |
+| Sonnet 5.6 | 2.1.354 | 2.1.323 | none, it ran |
+| Fable 5.2 | 2.1.321 | 2.1.286 | 2.1.290 |
+| Haiku 5.5 | 2.1.293 | 2.1.280 | none, it ran |
+| Sonnet 5.5 | 2.1.284 | 2.1.280 | none, it ran |
+| Opus 5.5 | 2.1.280 | 2.1.280 | 2.1.280 |
+
 ## Codex on AWS (OS-2105)
 
 When the profile's Codex runtime reports `provider: "mantle"` or `"bedrock"`
@@ -337,29 +385,25 @@ machine ([cli-provider-keys.md](cli-provider-keys.md#choosing-the-codex-key-per-
 - `sonnet-5-6` and `opus-5-6` (OS-3210) resolve to Claude Sonnet 5.6 and
   Opus 5.6: `claude-sonnet-5-6` and `claude-opus-5-6` for Anthropic,
   `us.anthropic.claude-sonnet-5-6` and `us.anthropic.claude-opus-5-6` for
-  Bedrock, and the same IDs without `us.` for Mantle. They require Claude
-  Code 2.1.354 or later. Thinking is always on for both, and effort keeps the
+  Bedrock, and the same IDs without `us.` for Mantle. Thinking is always on for both, and effort keeps the
   shared Claude Code levels. There is no separate 1M slot. The 5.5 slots stay
   selectable and keep their mappings.
   Sources: [model configuration](https://code.claude.com/docs/en/model-config),
   [Bedrock model IDs](https://code.claude.com/docs/en/amazon-bedrock).
 - `sonnet-5-5` resolves to Claude Sonnet 5.5: `claude-sonnet-5-5` for
   Anthropic, `us.anthropic.claude-sonnet-5-5` for Bedrock, and
-  `anthropic.claude-sonnet-5-5` for Mantle. It requires Claude Code 2.1.284 or
-  later. The `sonnet` alias slots keep their Sonnet 5 mappings. There is no
+  `anthropic.claude-sonnet-5-5` for Mantle. The `sonnet` alias slots keep their Sonnet 5 mappings. There is no
   separate 1M slot because Sonnet 5.5 already supports 1M context.
   Source: [model configuration](https://code.claude.com/docs/en/model-config).
 - `haiku-5-5` resolves to Claude Haiku 5.5: `claude-haiku-5-5` for
   Anthropic, `us.anthropic.claude-haiku-5-5` for Bedrock, and
-  `anthropic.claude-haiku-5-5` for Mantle. It requires Claude Code 2.1.293 or
-  later. The retired `haiku` alias slot keeps its Haiku 4.5 provider mappings. There
+  `anthropic.claude-haiku-5-5` for Mantle. The retired `haiku` alias slot keeps its Haiku 4.5 provider mappings. There
   is no separate 1M slot because Haiku 5.5 already supports 1M context.
   Sources: [model configuration](https://code.claude.com/docs/en/model-config),
   [model IDs](https://platform.claude.com/docs/en/models/haiku-5-5/overview).
 - `opus-5-5` resolves to Claude Opus 5.5: `claude-opus-5-5` for Anthropic,
   `us.anthropic.claude-opus-5-5` for Bedrock, and
-  `anthropic.claude-opus-5-5` for Mantle. It requires Claude Code 2.1.280 or
-  later. Default effort omits the override, allowing runtime settings and the
+  `anthropic.claude-opus-5-5` for Mantle. Default effort omits the override, allowing runtime settings and the
   model's medium default to apply. Existing Opus slots keep their mappings.
   There is no separate 1M slot because Opus 5.5 already supports 1M context.
   Sources: [model configuration](https://code.claude.com/docs/en/model-config),
@@ -367,8 +411,7 @@ machine ([cli-provider-keys.md](cli-provider-keys.md#choosing-the-codex-key-per-
 - `opus-5` resolves to Claude Opus 5 (`claude-opus-5`; Bedrock `us.anthropic.claude-opus-5`, Mantle `anthropic.claude-opus-5`).
 - `fable-5-2` resolves to Claude Fable 5.2: `claude-fable-5-2` for Anthropic,
   `us.anthropic.claude-fable-5-2` for Bedrock, and
-  `anthropic.claude-fable-5-2` for Mantle. It requires Claude Code 2.1.321 or
-  later. `fable-5-1` and `fable` keep their mappings, so stored selections run
+  `anthropic.claude-fable-5-2` for Mantle. `fable-5-1` and `fable` keep their mappings, so stored selections run
   what they ran. There is no separate 1M slot because 1M is Fable 5.2's
   default context window.
   Source: [model configuration](https://code.claude.com/docs/en/model-config).
@@ -392,6 +435,7 @@ machine ([cli-provider-keys.md](cli-provider-keys.md#choosing-the-codex-key-per-
 - `default` sends no explicit model flag.
 - `sonnet-1m` maps to the provider-specific exact Sonnet 5 1M model when the provider is known, otherwise to `sonnet[1m]`.
 - `opus-1m` maps to the provider-specific exact Opus 4.8 1M model when the provider is known, otherwise to `opus[1m]`.
+- With Claude Code 2.1.340 on the machine, only the Sonnet 5.6 and Opus 5.6 rows say "Works best with Claude Code 2.1.354 or later", and both stay selectable.
 - `sonnet-5-6` and `opus-5-6` map to the exact provider model and preserve their labels without provider metadata.
 - `sonnet-5-5` maps to the exact provider model and preserves its label without provider metadata.
 - `haiku-5-5` maps to the exact provider model and preserves its label without provider metadata.

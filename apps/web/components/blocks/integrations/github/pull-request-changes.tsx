@@ -10,12 +10,13 @@ import { ThreadWorkspaceSplitPane } from "@/components/blocks/thread/thread-work
 import { ChangesViewToggles } from "@/components/custom/diff/changes-view-toggles";
 import { FileTabStrip } from "@/components/custom/diff/file-tab-strip";
 import { FileTreeHeader } from "@/components/custom/diff/file-tree-pane";
-import { usePatchDiffOptions } from "@/components/custom/diff/patch-file-sections";
+import { usePatchDiffOptions, useSectionCollapse } from "@/components/custom/diff/patch-file-sections";
 import { WorktreeFileTree } from "@/components/custom/diff/worktree-file-tree";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { getErrorMessage } from "@/lib/errors";
+import { cn } from "@/lib/utils";
 import { useFileTreeSide } from "@/lib/threads/changes-view-prefs";
 import { diffLinesQuote, type CodeCitation } from "@/components/blocks/thread/thread-quotes";
 import { toSectionFile, toUnifiedPatch, type PullRequestDiff, type PullRequestDiffFile } from "./github-patch";
@@ -60,7 +61,7 @@ export function PullRequestChanges({
   const [diffStyle, setDiffStyle] = useState<"unified" | "split">("unified");
   const [wordWrap, setWordWrap] = useState(true);
   const [allCollapsed, setAllCollapsed] = useState(false);
-  const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
+  const { isCollapsed, toggle } = useSectionCollapse(allCollapsed);
   const [selectedPath, setSelectedPath] = useState<string>();
   const [treeOpen, setTreeOpen] = useState(true);
   const treeSide = useFileTreeSide();
@@ -99,13 +100,6 @@ export function PullRequestChanges({
   const reviewedCount = diff.files.filter(marks.isReviewed).length;
   const scroller = useRef<HTMLDivElement>(null);
 
-  const isCollapsed = (path: string) => allCollapsed !== toggled.has(path);
-  const toggle = (path: string) =>
-    setToggled((current) => {
-      const next = new Set(current);
-      if (!next.delete(path)) next.add(path);
-      return next;
-    });
   // Reviewing folds the file and un-reviewing unfolds it, as on GitHub.
   const setReviewed = (file: PullRequestDiffFile, reviewed: boolean) => {
     marks.setReviewed(file, reviewed);
@@ -127,7 +121,8 @@ export function PullRequestChanges({
   const activeFile = diff.files.find((file) => file.path === activeTab);
 
   // A jump shows the diff with the comment's file unfolded, then scrolls to the comment once it renders.
-  const [revealed, setRevealed] = useState(reveal);
+  // Starts at null because a jump from another tab mounts this one with its target set.
+  const [revealed, setRevealed] = useState<typeof reveal>(null);
   if (reveal !== revealed) {
     setRevealed(reveal);
     if (reveal) {
@@ -137,10 +132,25 @@ export function PullRequestChanges({
   }
   useEffect(() => {
     if (!reveal) return;
-    const frame = requestAnimationFrame(() =>
-      scroller.current?.querySelector(`[data-pending-comment="${reveal.id}"]`)?.scrollIntoView({ block: "center" })
-    );
-    return () => cancelAnimationFrame(frame);
+    const comment = () => scroller.current?.querySelector<HTMLElement>(`[data-pending-comment="${reveal.id}"]`);
+    const center = () => comment()?.scrollIntoView({ block: "center" });
+    // The files above render late and push the comment away, so it is centered again until the reader acts.
+    const resizes = new ResizeObserver(center);
+    const frame = requestAnimationFrame(() => {
+      center();
+      comment()?.focus({ preventScroll: true });
+      for (const section of sections.current.values()) resizes.observe(section);
+    });
+    const listening = new AbortController();
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      resizes.disconnect();
+      listening.abort();
+    };
+    for (const event of ["wheel", "touchmove", "pointerdown", "keydown"]) {
+      document.addEventListener(event, stop, { capture: true, passive: true, signal: listening.signal });
+    }
+    return stop;
   }, [reveal]);
 
   return (
@@ -180,10 +190,7 @@ export function PullRequestChanges({
           <div className="ml-auto flex items-center gap-1">
             <ChangesViewToggles
               allCollapsed={allCollapsed}
-              onToggleCollapseAll={() => {
-                setAllCollapsed(!allCollapsed);
-                setToggled(new Set());
-              }}
+              onToggleCollapseAll={() => setAllCollapsed(!allCollapsed)}
               diffStyle={diffStyle}
               onToggleDiffStyle={() => setDiffStyle(diffStyle === "unified" ? "split" : "unified")}
               wordWrap={wordWrap}
@@ -202,7 +209,7 @@ export function PullRequestChanges({
             if (activeTab === path) setActiveTab(null);
           }}
         />
-        <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
+        <div ref={scroller} className={cn("min-h-0 flex-1 overflow-auto", isMobile && "pb-(--mobile-nav-clearance)")}>
           {diff.partial ? (
             <p className="border-b px-4 py-2 text-xs text-muted-foreground">
               Some changes aren&apos;t shown here.{" "}
@@ -221,6 +228,7 @@ export function PullRequestChanges({
                 filesUrl={`${diff.htmlUrl}/files`}
                 options={options}
                 collapsed={isCollapsed(file.path)}
+                eager={reveal?.path === file.path}
                 onToggle={toggle}
                 registerSection={registerSection}
                 reviewed={marks.isReviewed(file)}

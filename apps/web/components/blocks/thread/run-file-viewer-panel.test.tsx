@@ -154,6 +154,33 @@ test("the optional tree uses patch files and expands and scrolls to a selected f
   expect(scroll).toHaveBeenCalledOnce();
 });
 
+// Apart from the tree test above: it starts from Collapse all, which hides what a generated file does by default.
+test("a generated file starts folded, and opening the viewer on it or picking it in the Changes card unfolds it (OS-3489)", async () => {
+  enqueueMock.mockResolvedValue("op_1");
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
+  const patch = ONE_FILE_PATCH + ONE_FILE_PATCH.replaceAll("src/app.ts", "pnpm-lock.yaml");
+  opDoc = { ...completedDiffOp("gen-pre", "gen-post"), resultJson: JSON.stringify({ patch, truncated: false }) };
+  const props = { diffSummary: { preRef: "gen-pre", postRef: "gen-post", files: [] }, deriveFilesFromPatch: true, context };
+  const lockExpanded = () => screen.getByRole("button", { name: "pnpm-lock.yaml Generated" }).getAttribute("aria-expanded");
+
+  const { rerender, unmount } = render(<RunFileViewerPanel {...props} />);
+  await screen.findByText("Rendered patch");
+  expect(lockExpanded()).toBe("false");
+  expect(screen.getByRole("button", { name: "src/app.ts" }).getAttribute("aria-expanded")).toBe("true");
+  rerender(<RunFileViewerPanel {...props} selection={{ path: "pnpm-lock.yaml" }} />);
+  expect(lockExpanded()).toBe("true");
+  // Folded by hand, then picked again: each pick is a new object.
+  fireEvent.click(screen.getByRole("button", { name: "pnpm-lock.yaml Generated" }));
+  expect(lockExpanded()).toBe("false");
+  rerender(<RunFileViewerPanel {...props} selection={{ path: "pnpm-lock.yaml" }} />);
+  expect(lockExpanded()).toBe("true");
+  unmount();
+
+  render(<RunFileViewerPanel {...props} selection={{ path: "pnpm-lock.yaml" }} />);
+  await screen.findAllByText("Rendered patch");
+  expect(lockExpanded()).toBe("true");
+});
+
 
 test("file tree width supports dragging, keyboard steps, and persistence", async () => {
   window.localStorage.clear();

@@ -63,6 +63,8 @@ export type CliRuntimeUiDefinition = {
   getProviderNotice?: (availableClis?: readonly AvailableCliInfo[], key?: string) => CliProviderNotice | undefined;
   /** Native login command shown when the runtime reports `signed-out` (OS-2654). */
   loginCommand?: string;
+  /** Native update command shown when a model works best with a newer version (OS-3488). */
+  updateCommand?: string;
 };
 
 export type CliProviderNotice = {

@@ -2,9 +2,9 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import type { CliRunDiffFile } from "@/convex/lib/contracts/validators";
-import { PatchFileSection } from "./patch-file-sections";
+import { PatchFileSection, useSectionCollapse } from "./patch-file-sections";
 
 const FILE: CliRunDiffFile = { path: "src/a.ts", kind: "modified", additions: 2, deletions: 1 };
 const noop = () => {};
@@ -80,4 +80,18 @@ describe("PatchFileSection", () => {
     act(() => intersect?.());
     expect(screen.getByText("body")).toBeDefined();
   });
+});
+
+// A hook test: the cases above render a section whose `collapsed` the caller already decided.
+test("generated files start folded until the toolbar or a toggle says otherwise (OS-3489)", () => {
+  const { result, rerender } = renderHook(({ all }) => useSectionCollapse(all), { initialProps: { all: false } });
+  const folded = () => ["src/a.ts", "pnpm-lock.yaml"].map((path) => result.current.isCollapsed(path));
+  expect(folded()).toEqual([false, true]);
+  act(() => result.current.toggle("pnpm-lock.yaml"));
+  expect(folded()).toEqual([false, false]);
+
+  rerender({ all: true });
+  expect(folded()).toEqual([true, true]);
+  rerender({ all: false });
+  expect(folded()).toEqual([false, false]);
 });

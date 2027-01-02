@@ -24,6 +24,7 @@ source toggles, and the in-stream composer the rules below apply to.
 - `Enter` submits the comment.
 - `Shift+Enter` inserts a newline in the comment input.
 - The submit shortcut only triggers when the composer is enabled and the comment has content or pending attachments.
+- Submitting, and saving an edit, drop blank lines at the start and whitespace at the end. The first line keeps its indentation, so a code block indented by four spaces stays code.
 
 ## Comment Composer Clipboard Image Paste
 

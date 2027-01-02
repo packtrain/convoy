@@ -7,14 +7,14 @@ import { RefreshCw } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { FileTabStrip } from "@/components/custom/diff/file-tab-strip";
-import { usePatchDiffOptions } from "@/components/custom/diff/patch-file-sections";
+import { usePatchDiffOptions, useSectionCollapse } from "@/components/custom/diff/patch-file-sections";
 import { FileTreePane } from "@/components/custom/diff/file-tree-pane";
 import { WorktreeFileTree } from "@/components/custom/diff/worktree-file-tree";
 import { supportsWorktreeHistory } from "@/lib/worktrees/cli-version";
 import { useWorktreeChanges } from "@/lib/worktrees/hooks/use-worktree-changes";
 import { useHistoryLayout, useWorktreeHistory } from "@/lib/worktrees/hooks/use-worktree-history";
 import { cn } from "@/lib/utils";
-import { ChangesSummary, RevertAllButton, WorktreeChangesBody, useSectionCollapse } from "./worktree-changes-body";
+import { ChangesSummary, RevertAllButton, WorktreeChangesBody } from "./worktree-changes-body";
 import { WorktreeHistoryView } from "./worktree-history";
 import { RevertAllDialog, RevertFileDialog } from "./worktree-revert-dialogs";
 
@@ -161,7 +161,8 @@ function WorkingTreePanel({
     if (collapse.isCollapsed(path)) {
       collapse.toggle(path);
     }
-    sectionRefs.current.get(path)?.scrollIntoView({ block: "start" });
+    // A whole-file tab unmounts the sections, so wait for them to render.
+    requestAnimationFrame(() => sectionRefs.current.get(path)?.scrollIntoView({ block: "start" }));
   };
 
   const { entry, isOnline, files, changes } = state;

@@ -3,7 +3,7 @@
  */
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { clearHistoryCacheForTests } from "@/lib/worktrees/hooks/use-worktree-history";
 import { WorktreeChangesPanel } from "./worktree-changes-panel";
@@ -44,11 +44,13 @@ function Panel({
   onMentionFile,
   view,
   initialCommit = null,
+  fileTreeOpen = false,
 }: {
   refreshKey: string | undefined;
   onMentionFile?: (path: string) => void;
   view: "worktree" | "history";
   initialCommit?: string | null;
+  fileTreeOpen?: boolean;
 }) {
   // The thread host owns the open commit, so it outlives a remount (UX OS-2535 round 1 #2).
   const [openCommit, setOpenCommit] = useState(initialCommit);
@@ -60,7 +62,7 @@ function Panel({
       allCollapsed={false}
       diffStyle="unified"
       wordWrap={false}
-      fileTreeOpen={false}
+      fileTreeOpen={fileTreeOpen}
       refreshKey={refreshKey}
       onMentionFile={onMentionFile}
       openCommit={openCommit}
@@ -109,6 +111,19 @@ describe("WorktreeChangesPanel", () => {
     expect(screen.getByRole("button", { name: "Revert all" })).toBeTruthy();
     screen.getByRole("button", { name: "Mention a.txt in reply" }).click();
     expect(onMentionFile).toHaveBeenCalledWith("a.txt");
+  });
+
+  // Closest is the one above, which never leaves the working tree's diff.
+  test("picking a file in the tree from a whole-file tab scrolls to it at once (OS-3489)", async () => {
+    const scroll = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scroll });
+    render(<Panel refreshKey={undefined} onMentionFile={vi.fn()} view="worktree" fileTreeOpen />);
+    const tree = within(screen.getByRole("complementary", { name: "Changed files" }));
+    fireEvent.contextMenu(tree.getByRole("button", { name: /a\.txt/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Open file" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Mention a.txt in reply" })).toBeNull());
+    fireEvent.click(tree.getByRole("button", { name: /a\.txt/ }));
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: "start" }));
   });
 
   test("a repo of a multi-repo folder names that repo in both revert dialogs (UX OS-2522 round 1)", () => {

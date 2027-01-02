@@ -1,6 +1,5 @@
 "use client";
 
-import { useCallback, useState } from "react";
 import { AtSign, CircleCheck, Download, FileText, GitCompare, RotateCcw } from "lucide-react";
 import { PatchDiff, File as FileView } from "@pierre/diffs/react";
 import type { CliRunDiffFile } from "@/convex/lib/contracts/validators";
@@ -74,32 +73,6 @@ export function ChangesSummary({ files }: { files: CliRunDiffFile[] }) {
       {!files.every((file) => file.binary) && <Counts additions={additions} deletions={deletions} />}
     </span>
   );
-}
-
-/**
- * Per-file collapse as XOR over the collapse-all base: a path in the set is
- * flipped from the base, and the set resets when the base flips.
- */
-export function useSectionCollapse(allCollapsed: boolean) {
-  const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
-  const [lastBase, setLastBase] = useState(allCollapsed);
-  if (lastBase !== allCollapsed) {
-    setLastBase(allCollapsed);
-    setToggled(new Set());
-  }
-  const toggle = useCallback((path: string) => {
-    setToggled((current) => {
-      const next = new Set(current);
-      if (next.has(path)) {
-        next.delete(path);
-      } else {
-        next.add(path);
-      }
-      return next;
-    });
-  }, []);
-  const isCollapsed = useCallback((path: string) => allCollapsed !== toggled.has(path), [allCollapsed, toggled]);
-  return { isCollapsed, toggle };
 }
 
 /** Text-button switch between scopes, e.g. History's This branch | All (OS-2595). */

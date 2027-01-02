@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useAction } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { DiffLineAnnotation, SelectedLineRange, SelectionSide } from "@pierre/diffs";
@@ -21,6 +21,7 @@ import { getHotkeyKeycaps } from "@/lib/browser/hotkeys";
 import { readLocalJson, removeLocalValue, writeLocalJson } from "@/lib/browser/local-storage";
 import { showConvexErrorToast } from "@/lib/errors";
 import { isRecord } from "@/lib/type-guards";
+import { trimMarkdown } from "@/convex/lib/shared/strings";
 import { cn } from "@/lib/utils";
 import { QuoteLinesButton } from "@/components/blocks/thread/thread-quotes";
 import { GithubMarkdown } from "./github-markdown";
@@ -182,6 +183,8 @@ const pendingLabel = (count: number) => (count === 1 ? "1 pending comment" : `${
 /** The header's Submit review button and GitHub's Finish your review popover: body, verdict, and the pending comments. */
 export function ReviewButton({ review, onJump }: { review: PullRequestReview; onJump: (comment: PendingComment) => void }) {
   const [open, setOpen] = useState(false);
+  // A jump moves focus to its comment, so the closing popover must not take it back.
+  const jumped = useRef(false);
   const [event, setEvent] = useState<ReviewEvent>("comment");
   const [submitting, setSubmitting] = useState(false);
   const titleId = useId();
@@ -224,7 +227,15 @@ export function ReviewButton({ review, onJump }: { review: PullRequestReview; on
   return (
     <Popover open={open} onOpenChange={(next) => !submitting && setOpen(next)}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent align="end" aria-labelledby={titleId} className="w-[30rem] max-w-[calc(100vw-2rem)] gap-0 p-0">
+      <PopoverContent
+        align="end"
+        aria-labelledby={titleId}
+        className="w-[30rem] max-w-[calc(100vw-2rem)] gap-0 p-0"
+        onCloseAutoFocus={(event) => {
+          if (jumped.current) event.preventDefault();
+          jumped.current = false;
+        }}
+      >
         <div className="flex items-center justify-between border-b px-4 py-2.5">
           <h2 id={titleId} className="text-sm font-semibold">
             Finish your review
@@ -271,6 +282,7 @@ export function ReviewButton({ review, onJump }: { review: PullRequestReview; on
             })}
           </fieldset>
           {count ? <PendingComments review={review} onJump={(comment) => {
+                jumped.current = true;
                 setOpen(false);
                 onJump(comment);
               }} /> : null}
@@ -405,6 +417,7 @@ export function fileLineComments({
   for (const comment of posted) if (comment.path === path && !comment.outdated && comment.line !== null) thread({ ...comment, line: comment.line }).posted.push(comment);
   for (const comment of review.pending) if (comment.path === path) thread(comment).pending.push(comment);
   if (editor?.path === path) thread(editor).editor = editor;
+  const count = [...threads.values()].reduce((sum, { posted, pending }) => sum + posted.length + pending.length, 0);
   const annotations: DiffLineAnnotation<LineThread>[] = [...threads.values()].map((metadata) => ({
     side: ANNOTATION_SIDES[metadata.anchor.side],
     lineNumber: metadata.anchor.line,
@@ -419,7 +432,7 @@ export function fileLineComments({
   const renderAnnotation = ({ metadata }: DiffLineAnnotation<LineThread>) => (
     <LineThreadView thread={metadata} review={review} onEditorChange={onEditorChange} onQuote={quote} />
   );
-  return { annotations, renderAnnotation, selectedLines };
+  return { annotations, count, renderAnnotation, selectedLines };
 }
 
 function LineThreadView({
@@ -447,6 +460,7 @@ function LineThreadView({
           <LineCommentEditor
             key={comment.id}
             initial={comment.body}
+            pendingId={comment.id}
             onCancel={close}
             actions={(body) => [{ label: "Save", primary: true, run: async () => {
                   review.edit(comment.id, body);
@@ -459,6 +473,9 @@ function LineThreadView({
             author="You"
             avatarUrl={null}
             data-pending-comment={comment.id}
+            role="group"
+            aria-label={`Pending comment on ${lineLabel(comment).toLowerCase()}`}
+            tabIndex={-1}
             meta={
               <>
                 <Badge variant="outline" className="h-4 px-1.5 text-[10px]">Pending</Badge>
@@ -515,9 +532,9 @@ function LineComment({
   actions,
   children,
   ...data
-}: { author: string; avatarUrl: string | null; meta: ReactNode; actions?: ReactNode; children: ReactNode; "data-pending-comment"?: string }) {
+}: { author: string; avatarUrl: string | null; meta: ReactNode; actions?: ReactNode; children: ReactNode; "data-pending-comment"?: string } & Pick<ComponentProps<"div">, "role" | "aria-label" | "tabIndex">) {
   return (
-    <div className="rounded-md border bg-background px-3 py-2.5 shadow-sm" {...data}>
+    <div className="rounded-md border bg-background px-3 py-2.5 shadow-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50" {...data}>
       <div className="mb-1.5 flex items-center gap-2 text-xs text-muted-foreground">
         <Avatar className="size-4">
           <AvatarImage src={avatarUrl ?? undefined} />
@@ -536,11 +553,14 @@ type EditorAction = { label: string; primary?: boolean; blocked?: string; run: (
 
 function LineCommentEditor({
   initial,
+  pendingId,
   heading,
   onCancel,
   actions,
 }: {
   initial: string;
+  /** The pending comment being edited, so a jump to it lands in the editor. */
+  pendingId?: string;
   /** Names a range; a single line needs none. */
   heading?: string;
   onCancel: () => void;
@@ -548,7 +568,7 @@ function LineCommentEditor({
 }) {
   const [body, setBody] = useState(initial);
   const [running, setRunning] = useState<string | null>(null);
-  const text = body.trim();
+  const text = trimMarkdown(body);
   const buttons = actions(text);
   const run = (action: EditorAction) => {
     setRunning(action.label);
@@ -563,6 +583,7 @@ function LineCommentEditor({
       ) : null}
       <InputGroupTextarea
         autoFocus
+        data-pending-comment={pendingId}
         aria-label="Line comment"
         value={body}
         // What a post sends is what it shows, so nothing typed while it runs is lost.

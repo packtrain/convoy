@@ -1,5 +1,6 @@
 import { ConvexError, v, type Infer } from "convex/values";
 import { action } from "../../_generated/server";
+import { trimMarkdown } from "../../lib/shared/strings";
 import { errors } from "./errors";
 import { writeAs } from "./accounts";
 import { githubFetch } from "./lib/github";
@@ -32,7 +33,7 @@ const submittedValidator = v.object({ review: pullRequestReviewValidator, commen
 type Submitted = Infer<typeof submittedValidator>;
 
 function trimmed(body: string): string {
-  const text = body.trim();
+  const text = trimMarkdown(body);
   if (text.length > MAX_BODY_LENGTH) throw new ConvexError(errors.COMMENT_TOO_LONG);
   return text;
 }
