@@ -19,11 +19,10 @@ const MAX_CHUNK_DATA_CHARS = 100_000;
 const TRUNCATED_STRING_NOTICE = "… [truncated: payload too large to store]";
 
 /**
- * Base64 payloads above this size are dropped outright at every cap rung: a
- * clamped base64 string is unrenderable garbage, so keeping a prefix only
- * wastes budget. Small inline blobs are left alone.
+ * Blocks whose `data` is base64: Anthropic image sources (`base64`) and MCP content
+ * (`image`, `audio`). Dropped at any size, since many small frames add up (video tools).
  */
-const BASE64_DROP_CHARS = 25_000;
+const BASE64_BLOCK_TYPES = new Set<unknown>(["base64", "image", "audio"]);
 
 /**
  * Per-string cap rungs as fractions of the chunk budget, widest first — the first rung
@@ -45,14 +44,6 @@ function clampString(value: string, maxChars: number): string {
   return value.slice(0, end) + TRUNCATED_STRING_NOTICE;
 }
 
-function isDroppableBase64(key: string, entry: unknown): boolean {
-  return (
-    key === "base64" &&
-    typeof entry === "string" &&
-    entry.length > BASE64_DROP_CHARS
-  );
-}
-
 function scrubValue(value: unknown, maxStringChars: number): unknown {
   if (typeof value === "string") {
     return clampString(value, maxStringChars);
@@ -61,14 +52,8 @@ function scrubValue(value: unknown, maxStringChars: number): unknown {
     return value.map((entry) => scrubValue(entry, maxStringChars));
   }
   if (isRecord(value)) {
-    // Anthropic image source block: { type: "base64", data: "<huge>" }.
-    // Drop the payload, keep the wrapper (media_type etc.) so the block
-    // stays recognizable.
-    if (
-      value.type === "base64" &&
-      typeof value.data === "string" &&
-      value.data.length > BASE64_DROP_CHARS
-    ) {
+    // Keep the wrapper (media type etc.) so the block stays recognizable.
+    if (BASE64_BLOCK_TYPES.has(value.type) && typeof value.data === "string") {
       return { ...value, data: "" };
     }
     return Object.fromEntries(
@@ -76,7 +61,7 @@ function scrubValue(value: unknown, maxStringChars: number): unknown {
         key,
         // Claude's tool_use_result inlines the same image again as
         // `file.base64` — no type:"base64" wrapper, so match on the key.
-        isDroppableBase64(key, entry) ? "" : scrubValue(entry, maxStringChars),
+        key === "base64" && typeof entry === "string" ? "" : scrubValue(entry, maxStringChars),
       ])
     );
   }

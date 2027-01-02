@@ -205,9 +205,11 @@ Delta transport protocol (CLI → Convex):
   into smaller deltas at insert time (see `cli-message-chunks-storage.md`), so
   older CLIs without the cap cannot kill a stream.
 - Non-deferrable chunks over the server's 100k-char storage budget are
-  scrubbed before upload (OS-1521): base64 payloads are dropped (both
-  Anthropic `type:"base64"` source blocks and bare `base64` keys such as
-  Claude's `tool_use_result.file.base64`) and other huge strings clamped with
+  scrubbed before upload (OS-1521): base64 payloads are dropped at any size
+  (Anthropic `type:"base64"` source blocks, MCP `type:"image"` and
+  `type:"audio"` content blocks, and bare `base64` keys such as Claude's
+  `tool_use_result.file.base64`), because a video tool can return many small
+  frames that only exceed the budget together. Other huge strings are clamped with
   a truncation notice — trying the widest per-string cap that fits, so
   barely-over chunks keep most of their content. A chunk the scrub cannot
   bring under the budget (many medium strings, non-JSON data) is raw-truncated

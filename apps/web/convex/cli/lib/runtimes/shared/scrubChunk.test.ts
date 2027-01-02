@@ -74,6 +74,26 @@ describe("scrubOversizedChunkData (OS-1521)", () => {
     expect(parsed.extra).toBe("z".repeat(2_000));
   });
 
+  // The base64 test above uses one huge image; here every image is small and only the sum is over.
+  test.each([
+    ["MCP", { type: "image", mimeType: "image/png", data: "a".repeat(12_000) }],
+    ["Anthropic", { type: "base64", media_type: "image/png", data: "a".repeat(12_000) }],
+  ])("many small %s images are dropped, the rest of the result kept", (_format, image) => {
+    const input = JSON.stringify({
+      item: {
+        type: "mcpToolCall",
+        id: "exec-1",
+        result: { content: Array.from({ length: 12 }, (_, i) => [{ type: "text", text: `Frame ${i}` }, image]).flat() },
+      },
+    });
+    const data = scrubOversizedChunkData(input, MAX);
+    expect(data).not.toBeNull();
+    const { content } = JSON.parse(data!).item.result;
+    expect(content).toHaveLength(24);
+    expect(content[22]).toEqual({ type: "text", text: "Frame 11" });
+    expect(content[23]).toEqual({ ...image, data: "" });
+  });
+
   test("many medium strings that cannot be scrubbed under budget return null", () => {
     const data = scrubOversizedChunkData(
       JSON.stringify({
