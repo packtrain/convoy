@@ -41,10 +41,12 @@ function estimatePatchHeight(patch: string): number {
  * ponytail: not true windowing — sections stay mounted once shown; move to
  * the installed @tanstack/react-virtual if huge threads still crawl.
  */
-function LazyPatchBody({ estimatedHeight, children }: { estimatedHeight: number; children: ReactNode }) {
+function LazyPatchBody({ estimatedHeight, eager, children }: { estimatedHeight: number; eager?: boolean; children: ReactNode }) {
   const placeholderRef = useRef<HTMLDivElement | null>(null);
   // Fail-soft (jsdom / old browsers without IntersectionObserver): eager.
   const [mounted, setMounted] = useState(() => typeof IntersectionObserver === "undefined");
+  // Kept once set, so the body stays when `eager` ends.
+  if (eager && !mounted) setMounted(true);
 
   useEffect(() => {
     if (mounted) {
@@ -108,6 +110,8 @@ interface PatchFileSectionProps {
   /** The file's patch, for the lazy-mount height estimate; omit when the body is a note. */
   patch?: string;
   collapsed: boolean;
+  /** Mounts the body wherever it is, for a jump to something inside it. */
+  eager?: boolean;
   onToggle: (path: string) => void;
   /** Lets the host scroll to a file; called with null on unmount. */
   registerSection: (path: string, element: HTMLElement | null) => void;
@@ -120,7 +124,7 @@ interface PatchFileSectionProps {
 }
 
 /** One collapsible per-file section with a sticky header: chevron, path, Generated label, ±counts, actions. */
-export function PatchFileSection({ file, patch, collapsed, onToggle, registerSection, actions, children, binaryBody }: PatchFileSectionProps) {
+export function PatchFileSection({ file, patch, collapsed, eager, onToggle, registerSection, actions, children, binaryBody }: PatchFileSectionProps) {
   const { dir, base } = splitPath(file.path);
   const Chevron = collapsed ? ChevronRight : ChevronDown;
   return (
@@ -161,7 +165,7 @@ export function PatchFileSection({ file, patch, collapsed, onToggle, registerSec
         (file.binary ? (
           binaryBody ?? <p className="px-4 py-2 text-xs text-muted-foreground">Binary file — no diff to show.</p>
         ) : patch !== undefined ? (
-          <LazyPatchBody estimatedHeight={estimatePatchHeight(patch)}>{children}</LazyPatchBody>
+          <LazyPatchBody estimatedHeight={estimatePatchHeight(patch)} eager={eager}>{children}</LazyPatchBody>
         ) : (
           children
         ))}

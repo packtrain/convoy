@@ -145,6 +145,9 @@ Two more waits send nothing:
   after the reset. `deliver` runs after `fail` commits, so it reads the row
   `fail` scheduled. With none pending (setting off, cap reached, deleted before
   the delivery), the message has no such line.
+  - On the fifth failure in a row, which ends the subscription, the message
+    also says how to hear of the continued run: "To hear how it ends, subscribe
+    again with `convoy threads subscribe <id>`."
 - After the last reply, a `finished` or `failed` message lists the reply's
   files: each name and the reference `convoy threads attach --reuse` takes, also
   when the reply has no text. See

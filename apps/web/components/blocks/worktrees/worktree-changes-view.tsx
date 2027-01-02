@@ -144,14 +144,14 @@ function ChangesViewForCheckout({ profileId, pathId, folder }: WorktreeChangesVi
       sectionRefs.current.delete(path);
     }
   }, []);
-  // Sections stay mounted while collapsed, so the scroll target always exists.
   const selectFile = (path: string) => {
     setSelectedPath(path);
     state.selectTab(null);
     if (collapse.isCollapsed(path)) {
       collapse.toggle(path);
     }
-    sectionRefs.current.get(path)?.scrollIntoView({ block: "start" });
+    // A whole-file tab unmounts the sections, so wait for them to render.
+    requestAnimationFrame(() => sectionRefs.current.get(path)?.scrollIntoView({ block: "start" }));
   };
 
   const { profile, entry, isOnline, sections, files, changes } = state;

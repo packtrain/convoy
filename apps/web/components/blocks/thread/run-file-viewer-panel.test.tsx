@@ -167,11 +167,16 @@ test("a generated file starts folded, and opening the viewer on it or picking it
   await screen.findByText("Rendered patch");
   expect(lockExpanded()).toBe("false");
   expect(screen.getByRole("button", { name: "src/app.ts" }).getAttribute("aria-expanded")).toBe("true");
-  rerender(<RunFileViewerPanel {...props} selectedPath="pnpm-lock.yaml" />);
+  rerender(<RunFileViewerPanel {...props} selection={{ path: "pnpm-lock.yaml" }} />);
+  expect(lockExpanded()).toBe("true");
+  // Folded by hand, then picked again: each pick is a new object.
+  fireEvent.click(screen.getByRole("button", { name: "pnpm-lock.yaml Generated" }));
+  expect(lockExpanded()).toBe("false");
+  rerender(<RunFileViewerPanel {...props} selection={{ path: "pnpm-lock.yaml" }} />);
   expect(lockExpanded()).toBe("true");
   unmount();
 
-  render(<RunFileViewerPanel {...props} selectedPath="pnpm-lock.yaml" />);
+  render(<RunFileViewerPanel {...props} selection={{ path: "pnpm-lock.yaml" }} />);
   await screen.findAllByText("Rendered patch");
   expect(lockExpanded()).toBe("true");
 });

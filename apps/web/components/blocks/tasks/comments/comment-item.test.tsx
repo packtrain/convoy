@@ -251,6 +251,7 @@ describe("CommentItem", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Level 2" })).toBeDefined();
   });
 
+  // Closest is the Markdown rendering test above, which never opens the edit form.
   test("an edit keeps an indented code block's first line as code", async () => {
     const onUpdate = vi.fn().mockResolvedValue(undefined);
     const { container } = render(

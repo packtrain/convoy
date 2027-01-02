@@ -3,7 +3,7 @@
 import { useMemo, type ReactNode } from "react";
 import type { DiffLineAnnotation, SelectedLineRange } from "@pierre/diffs";
 import { PatchDiff } from "@pierre/diffs/react";
-import { FileText } from "lucide-react";
+import { FileText, MessageSquare } from "lucide-react";
 import { PatchFileSection, type usePatchDiffOptions } from "@/components/custom/diff/patch-file-sections";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -33,6 +33,8 @@ function NoTextDiff({ file, filesUrl }: { file: PullRequestDiffFile; filesUrl: s
 /** A file's inline comments as diff annotations; `onComment` (stable, or the gutter re-renders) adds the "+" that opens an editor, and null closes it. */
 export type FileLineComments<T> = {
   annotations: DiffLineAnnotation<T>[];
+  /** Shown on the folded header, because the fold hides them. */
+  count: number;
   renderAnnotation: (annotation: DiffLineAnnotation<T>) => ReactNode;
   /** The lines the open editor comments on. */
   selectedLines?: SelectedLineRange | null;
@@ -42,12 +44,15 @@ export type FileLineComments<T> = {
 /** Pierre tints the row under a selection; the comment editor there keeps the page's background. */
 const EDITOR_ROW_CSS = "[data-line-annotation][data-selected-line] [data-annotation-content] { background-color: unset; }";
 
+const commentsLabel = (count: number) => (count === 1 ? "1 comment" : `${count} comments`);
+
 /** One changed file as a collapsible section with its Reviewed mark; the Diff, Guide, and Commits tabs share it. */
 export function PullRequestFileSection<T>({
   file,
   filesUrl,
   options,
   collapsed,
+  eager,
   onToggle,
   registerSection,
   reviewed,
@@ -60,6 +65,8 @@ export function PullRequestFileSection<T>({
   filesUrl: string;
   options: ReturnType<typeof usePatchDiffOptions>;
   collapsed: boolean;
+  /** Mounts the diff wherever it is, for a jump to a comment in it. */
+  eager?: boolean;
   onToggle: (path: string) => void;
   registerSection: (path: string, element: HTMLElement | null) => void;
   /** The checkbox is left out without `onReviewedChange`, as in the Commits tab. */
@@ -93,10 +100,18 @@ export function PullRequestFileSection<T>({
       file={toSectionFile(file)}
       patch={patch ?? undefined}
       collapsed={collapsed}
+      eager={eager}
       onToggle={onToggle}
       registerSection={registerSection}
       actions={
         <>
+          {collapsed && lineComments?.count ? (
+            <span className="ml-2 flex items-center gap-1 text-xs text-muted-foreground tabular-nums" title={commentsLabel(lineComments.count)}>
+              <MessageSquare aria-hidden className="size-3.5" />
+              <span aria-hidden>{lineComments.count}</span>
+              <span className="sr-only">{commentsLabel(lineComments.count)}</span>
+            </span>
+          ) : null}
           {onReviewedChange ? (
             <label className="ml-2 flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
               <Checkbox aria-label={`Reviewed ${file.path}`} checked={reviewed} onCheckedChange={(checked) => onReviewedChange(checked === true)} />

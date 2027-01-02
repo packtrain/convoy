@@ -522,8 +522,8 @@ export interface RunFileViewerReview {
 }
 
 export interface RunFileViewerPanelProps {
-  /** File row the user clicked; the changes list scrolls to it. */
-  selectedPath?: string;
+  /** File row the user clicked; the changes list opens it and scrolls to it. Each click is a new object. */
+  selection?: { path: string };
   diffSummary: CliRunDiffSummary;
   /**
    * Derive the file list from the fetched patch instead of
@@ -558,7 +558,7 @@ export interface RunFileViewerPanelProps {
  * live from the connected CLI and never stored in Convex.
  */
 export function RunFileViewerPanel({
-  selectedPath,
+  selection,
   diffSummary,
   deriveFilesFromPatch = false,
   changesTabLabel = "Changes",
@@ -584,15 +584,15 @@ export function RunFileViewerPanel({
   // on the thread page, this panel only edits this run's slice.
   const [draftAnchor, setDraftAnchor] = useState<RunReviewCommentAnchor | null>(null);
 
-  // A new row click re-focuses the changes tab and unfolds the file (render-phase
+  // A new pick re-focuses the changes tab and unfolds the file (render-phase
   // prop-derived state adjustment; the scroll effect below handles the scrolling).
   // Starts unset so a viewer that opens on a file unfolds it too.
-  const [lastSelectedPath, setLastSelectedPath] = useState<string>();
-  if (lastSelectedPath !== selectedPath) {
-    setLastSelectedPath(selectedPath);
+  const [lastSelection, setLastSelection] = useState<typeof selection>();
+  if (lastSelection !== selection) {
+    setLastSelection(selection);
     setTreeSelection(undefined);
     setActiveTab(CHANGES_TAB);
-    if (selectedPath !== undefined && isCollapsed(selectedPath)) toggle(selectedPath);
+    if (selection && isCollapsed(selection.path)) toggle(selection.path);
   }
 
   const runDiff = useWorktreeFileOp({
@@ -694,13 +694,14 @@ export function RunFileViewerPanel({
 
   // Scroll the changes list to the clicked file once its section exists.
   const hasRunDiff = runDiffResult !== undefined;
-  const scrollPath = treeSelection?.path ?? selectedPath;
+  const scrollTarget = treeSelection ?? selection;
+  const scrollPath = scrollTarget?.path;
   useEffect(() => {
     if (activeTab !== CHANGES_TAB || !hasRunDiff || scrollPath === undefined) {
       return;
     }
     sectionRefs.current.get(scrollPath)?.scrollIntoView({ block: "start" });
-  }, [scrollPath, treeSelection, hasRunDiff, activeTab]);
+  }, [scrollPath, scrollTarget, hasRunDiff, activeTab]);
 
   const openFileTab = useCallback((path: string) => {
     setOpenFilePaths((paths) => (paths.includes(path) ? paths : [...paths, path]));

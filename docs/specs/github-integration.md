@@ -1419,7 +1419,7 @@ compact), and the reader's header, tab row, and Overview.
   Evidence card per referenced Task (`TaskEvidenceCard` from the checks
   module: worst rows first, passed rows folded into one row; its thread links use the task's own project), the folded
   Commits card, and Activity: the task timeline's header over opened, commits,
-  reviews, and comments, read-only, with no Threads source yet. Comments
+  reviews, and comments, with no Threads source yet. Comments
   carry the author's GitHub avatar, small, beside the author and time, with
   the body full width under them, as in the task timeline. Images in the description and comments
   sit inline with their text, as on GitHub, so bot tables keep each icon
@@ -1883,8 +1883,8 @@ OS-2193 attaches PRs to threads.
   Activity's Threads source share that one subscription.
 - Activity's composer is `TaskThreadComposer` with `pullRequest` in place of
   `task`, its draft keyed `pr:<ref>`. The PR pill is locked there. Its
-  workflow selector starts a run on the PR (OS-2383). GitHub comments are read-only, so it has
-  no comment side. Fix passes the composer a one-shot `seed`. The composer
+  workflow selector starts a run on the PR (OS-2383). Its comment side posts to GitHub
+  (**Comments**, below). Fix passes the composer a one-shot `seed`. The composer
   writes it into the draft, pushes it into the mounted editor, and focuses it,
   then `onSeeded` clears it, so a remount (a sort change, Refresh) never
   re-applies it. The Overview scrolls the composer into view. The drafts are:
@@ -1947,8 +1947,8 @@ Slice 6 (OS-2183).
 - **Comments.** `comments.create`, `update`, and `remove` need project view
   and the project's active link, then write as the member:
   `POST /repositories/{id}/issues/{number}/comments`, and `PATCH` or `DELETE`
-  on `/repositories/{id}/issues/comments/{commentId}`. Blank lines at
-  the start and whitespace at the end are dropped, in the browser too. The
+  on `/repositories/{id}/issues/comments/{commentId}`. The server drops blank
+  lines at the start and whitespace at the end. The
   first line keeps its indentation, so a code block indented by four spaces
   stays code (`trimMarkdown`). Bodies must not be empty, and hold at most
   65,536 characters. A 403, 404, 410, or

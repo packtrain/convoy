@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, test, expect, vi } from "vitest";
-import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { CommentInput } from "./comment-input";
 
@@ -102,15 +102,12 @@ describe("CommentInput", () => {
     fireEvent.change(textarea, { target: { value: "Line 1" } });
     fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true });
     expect(onSubmit).toHaveBeenCalledTimes(1);
-  });
 
-  test("sends an indented code block with its first line's indentation, without the blank lines around it", () => {
-    const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<CommentInput onSubmit={onSubmit} />);
-    const textarea = screen.getByPlaceholderText("Add a comment...");
+    // The blank lines around an indented code block go; its first line's indentation stays (OS-3490).
+    await waitFor(() => expect((textarea as HTMLTextAreaElement).disabled).toBe(false));
     fireEvent.change(textarea, { target: { value: "\n    const a = 1;\n    a++;\n" } });
     fireEvent.keyDown(textarea, { key: "Enter" });
-    expect(onSubmit).toHaveBeenCalledWith("    const a = 1;\n    a++;");
+    expect(onSubmit).toHaveBeenLastCalledWith("    const a = 1;\n    a++;");
   });
 
   test("pastes clipboard images into pending attachments", () => {

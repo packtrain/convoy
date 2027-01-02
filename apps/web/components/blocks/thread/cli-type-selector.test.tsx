@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, test, vi, onTestFinished } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { toast } from "sonner";
 import { CliTypeSelector } from "./cli-type-selector";
 
 vi.mock("@/components/custom/tooltip-ext", () => ({
@@ -271,6 +272,14 @@ describe("CliTypeSelector", () => {
     expect(onCliModelChange).toHaveBeenLastCalledWith("opus-5-6");
     fireEvent.click(screen.getByRole("button", { name: /^Copy command\.\s?For the newest models, run claude update, then reconnect this machine\.$/ }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("claude update"));
+    // A refused write, then no clipboard at all, as on a plain-HTTP install.
+    const copyFailed = vi.spyOn(toast, "error");
+    writeText.mockRejectedValueOnce(new Error("denied"));
+    fireEvent.click(screen.getByRole("button", { name: /run claude update/ }));
+    await waitFor(() => expect(copyFailed).toHaveBeenCalledWith("Could not copy. Run: claude update"));
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    fireEvent.click(screen.getByRole("button", { name: /run claude update/ }));
+    await waitFor(() => expect(copyFailed).toHaveBeenCalledTimes(2));
 
     rerender(<CliTypeSelector {...props} availableClis={[{ type: "claude-code", version: "2.1.354" }]} />);
     expect(screen.queryByText(/Works best with/)).toBeNull();

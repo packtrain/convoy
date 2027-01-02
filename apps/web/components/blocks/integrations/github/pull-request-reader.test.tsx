@@ -1985,10 +1985,15 @@ describe("PullRequestReader reviews (OS-2186)", () => {
     Element.prototype.scrollIntoView = vi.fn();
     const lock = { path: "pnpm-lock.yaml", status: "modified", additions: 1, deletions: 0, sha: "blob-3", patch: "@@ -0,0 +1 @@\n+left-pad" };
     readDiff.mockResolvedValue({ ...diff, changedFiles: 2, files: [diff.files[0], lock] });
+    readOverview.mockResolvedValue({ ...overview, reviewComments: [{ ...posted(90, "Is this needed?"), path: "pnpm-lock.yaml" }] });
     await openDiffConnected();
     expect(screen.queryByText(/\+left-pad/)).toBeNull();
+    // The header counts the comments the fold hides.
+    expect(await screen.findByTitle("1 comment")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "pnpm-lock.yaml Generated" }));
     expect(screen.getByText(/\+left-pad/)).toBeTruthy();
+    expect(screen.getByText("Is this needed?")).toBeTruthy();
+    expect(screen.queryByTitle("1 comment")).toBeNull();
 
     fireEvent.click(screen.getAllByRole("button", { name: "Comment on line 1" })[1]);
     writeLineComment("Why this one?");
@@ -1997,9 +2002,20 @@ describe("PullRequestReader reviews (OS-2186)", () => {
     fireEvent.click(reviewButton());
     const list = within(popover()).getByRole("region", { name: "Pending comments" });
     fireEvent.click(within(list).getByRole("button", { name: /^Pending comments/ }));
+    // As far down a long diff: the browser never reports the file as near the viewport.
+    vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
     fireEvent.click(within(list).getByRole("button", { name: "Go to comment on pnpm-lock.yaml" }));
-    expect(await screen.findByText(/\+left-pad/)).toBeTruthy();
+    await waitFor(() => expect((vi.mocked(Element.prototype.scrollIntoView).mock.contexts.at(-1) as HTMLElement | undefined)?.dataset.pendingComment).toBeTruthy());
+    expect(screen.getByText(/\+left-pad/)).toBeTruthy();
     expect(screen.getByText("Why this one?")).toBeTruthy();
+
+    // The jump is done: Refresh doesn't repeat it, and neither does coming back to the tab.
+    fireEvent.click(screen.getByRole("button", { name: "Refresh from GitHub" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "pnpm-lock.yaml Generated" }).getAttribute("aria-expanded")).toBe("false"));
+    openTab("Overview");
+    openTab("Diff");
+    expect(screen.getByRole("button", { name: "pnpm-lock.yaml Generated" }).getAttribute("aria-expanded")).toBe("false");
+    vi.unstubAllGlobals();
   });
 
   test("Mod+Enter in the review comment submits, as the button's hint says", async () => {

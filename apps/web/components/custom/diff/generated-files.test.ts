@@ -14,6 +14,7 @@ test.each([
   "src/__generated__/schema.ts",
   "src/routeTree.gen.ts",
   "src/api.generated.ts",
+  "src/api.generated.d.ts",
   "lib/models/user.freezed.dart",
   "api/user.pb.go",
   "proto/user_pb2.py",
@@ -38,4 +39,9 @@ test.each([
   "src/__snapshots__/page.test.tsx.snap",
   "db/schema.rb",
   "gradlew",
+  "src/generated/__snapshots__/page.tsx.snap",
+  "generated/db/schema.rb",
+  "src/generated/gradlew",
+  "src/foo.gen.test.ts",
+  "src/zz_generated.examples/README.md",
 ])("%s is not generated", (path) => expect(isGeneratedFile(path)).toBe(false));

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useId, useRef, useState } from "react";
+import { Fragment, useCallback, useId, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { AlertTriangle, CheckIcon, ChevronDown, CircleArrowUp, Copy, Info, Star } from "lucide-react";
 import { toast } from "sonner";
@@ -99,6 +99,28 @@ interface CliTypeSelectorProps {
 
 /** Model lists longer than this get a filter input above them. */
 const MODEL_SEARCH_THRESHOLD = 10;
+
+/** A menu row that copies a shell command and keeps the menu open, with the separator under it. */
+function CopyCommandRow({ command, copied, className, children, ...props }: { command: string; copied: string; className?: string; children: ReactNode; "aria-label"?: string }) {
+  const copy = async () => {
+    try {
+      // Undefined on a plain-HTTP install, which throws here too.
+      await navigator.clipboard.writeText(command);
+      toast.success(copied);
+    } catch {
+      toast.error(`Could not copy. Run: ${command}`);
+    }
+  };
+  return (
+    <>
+      <SheetMenuItem {...props} className={cn("cursor-pointer gap-1.5 text-xs", className)} onSelect={(event) => event.preventDefault()} onClick={() => void copy()}>
+        {children}
+        <Copy aria-hidden className="ml-auto size-3.5 text-muted-foreground" />
+      </SheetMenuItem>
+      <SheetMenuSeparator />
+    </>
+  );
+}
 
 export function CliTypeSelector({
   value,
@@ -287,39 +309,22 @@ export function CliTypeSelector({
     const providerNotice = getCliProviderNotice(slug, availableClis, selectedModel?.key);
     const loginCommand = getCliLoginCommand(getAvailableCli(availableClis, slug));
     const loginSection = loginCommand ? (
-      <>
-        <SheetMenuItem
-          aria-label={`Copy ${loginCommand}`}
-          className="cursor-pointer gap-1.5 text-xs"
-          onSelect={(event) => event.preventDefault()}
-          onClick={() => void navigator.clipboard?.writeText(loginCommand).then(() => toast.success("Login command copied"), () => {})}
-        >
-          <AlertTriangle aria-hidden className="size-3.5 text-warning" />
-          <span id={runtimeNoticeIds(slug).login} className="whitespace-nowrap">
-            <span className="text-warning">{CLI_SIGNED_OUT_LABEL}</span> · <code className="font-mono text-foreground">{loginCommand}</code>
-          </span>
-          <Copy aria-hidden className="ml-auto size-3.5 text-muted-foreground" />
-        </SheetMenuItem>
-        <SheetMenuSeparator />
-      </>
+      <CopyCommandRow command={loginCommand} copied="Login command copied" aria-label={`Copy ${loginCommand}`}>
+        <AlertTriangle aria-hidden className="size-3.5 text-warning" />
+        <span id={runtimeNoticeIds(slug).login} className="whitespace-nowrap">
+          <span className="text-warning">{CLI_SIGNED_OUT_LABEL}</span> · <code className="font-mono text-foreground">{loginCommand}</code>
+        </span>
+      </CopyCommandRow>
     ) : null;
     const updateCommand = modelOptions.some((option) => option.updateTo) ? getCliUpdateCommand(slug) : undefined;
     const updateSection = updateCommand ? (
-      <>
-        <SheetMenuItem
-          className="cursor-pointer items-start gap-1.5 text-xs"
-          onSelect={(event) => event.preventDefault()}
-          onClick={() => void navigator.clipboard?.writeText(updateCommand).then(() => toast.success("Update command copied"), () => {})}
-        >
-          <CircleArrowUp aria-hidden className="mt-0.5 size-3.5 text-muted-foreground" />
-          <span className="min-w-0">
-            <span className="sr-only">Copy command. </span>
-            For the newest models, run <code className="font-mono whitespace-nowrap">{updateCommand}</code>, then reconnect this machine.
-          </span>
-          <Copy aria-hidden className="mt-0.5 ml-auto size-3.5 text-muted-foreground" />
-        </SheetMenuItem>
-        <SheetMenuSeparator />
-      </>
+      <CopyCommandRow command={updateCommand} copied="Update command copied" className="items-start [&>svg]:mt-0.5">
+        <CircleArrowUp aria-hidden className="size-3.5 text-muted-foreground" />
+        <span className="min-w-0">
+          <span className="sr-only">Copy command. </span>
+          For the newest models, run <code className="font-mono whitespace-nowrap">{updateCommand}</code>, then reconnect this machine.
+        </span>
+      </CopyCommandRow>
     ) : null;
     const providerSection = providerNotice ? (
       <>

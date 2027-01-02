@@ -212,6 +212,7 @@ export function PullRequestChanges({
                 filesUrl={`${diff.htmlUrl}/files`}
                 options={options}
                 collapsed={isCollapsed(file.path)}
+                eager={reveal?.path === file.path}
                 onToggle={toggle}
                 registerSection={registerSection}
                 reviewed={marks.isReviewed(file)}

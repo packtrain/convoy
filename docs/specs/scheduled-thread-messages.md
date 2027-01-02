@@ -147,8 +147,9 @@ where you stopped." for after the reset, if the thread's owner turned it on.
   names the send time
   ([thread-subscriptions.md](thread-subscriptions.md#what-convoy-sends)), and
   `convoy threads get` and MCP `get_thread` return it as `continuesAt` (the
-  soonest, Unix ms). On any other status the field is absent, since `fire` drops
-  the row then. A message a person or an agent scheduled doesn't count. Lists
+  soonest, Unix ms). On any other status, or when the thread's
+  profile is deleted, the field is absent, since Convoy drops the row at its
+  send time then. A message a person or an agent scheduled doesn't count. Lists
   (`threads list`, `list_threads`) leave it out: it costs a read per failed row.
 - Every thread blocked on one account fires at the same reset. Accepted for v1.
 - **Continue now on another key** (OS-2837). The failed message stores the
@@ -308,6 +309,6 @@ Each description is its switch's `aria-describedby`.
   thread, the owner's preferences, at most 20 pending rows, and at most 3
   (usage limit) or 6 (API error) recent continuations; one insert, one patch.
 - `continuesAt`: `getSummary` and a `failed` subscription delivery read at most
-  20 pending rows, only for a failed thread. No client subscribes to `getSummary`.
+  20 pending rows, only for a failed thread, and its profile when one is pending. No client subscribes to `getSummary`.
 - Each switch adds a field to the existing `users.preferences.get`
   subscription; no new subscription.

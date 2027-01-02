@@ -892,7 +892,7 @@ describe("cli runtime registry", () => {
       version: "2.1.99",
       updates: {
         "sonnet-5-6": "2.1.354", "sonnet-5-5": "2.1.284", "opus-5-6": "2.1.354", "opus-5-5": "2.1.280",
-        "fable-5-2": "2.1.321", "haiku-5-5": "2.1.293",
+        "fable-5-2": "2.1.321", "fable-5-1": "2.1.257", "haiku-5-5": "2.1.293",
       },
     },
     { version: "unknown", updates: {} },

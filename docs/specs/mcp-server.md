@@ -1782,9 +1782,11 @@ finished group lists as `{ page: [], isDone: true }`, so `/ccc` runs skipped
 and always `false` for the drill-down.
 
 **Every row is what `get_thread` returns for that ID, except `contextWindow`**
-(opt-in, below) — one validator (`cliThreadSummaryValidator` in
-`convex/cli/lib/validators.ts`), not a narrower list variant, so an agent can act
-on a row without a follow-up call. The fields a
+(opt-in, below), **`continuesAt` and `openQuestions`**, which cost a read per
+row. One validator (`cliThreadSummaryValidator` in
+`convex/cli/lib/validators.ts`) covers both, not a narrower list variant, so an
+agent can act on a row without a follow-up call. The exception is a failed
+thread: the tool description says to call `get_thread` before replacing it. The fields a
 list might have dropped as "per-row
 expensive" are not: the page's profiles are one batched load, and its online state
 is **one indexed read per distinct profile** on the page — never a project-keyed

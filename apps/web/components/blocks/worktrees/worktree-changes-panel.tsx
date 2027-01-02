@@ -161,7 +161,8 @@ function WorkingTreePanel({
     if (collapse.isCollapsed(path)) {
       collapse.toggle(path);
     }
-    sectionRefs.current.get(path)?.scrollIntoView({ block: "start" });
+    // A whole-file tab unmounts the sections, so wait for them to render.
+    requestAnimationFrame(() => sectionRefs.current.get(path)?.scrollIntoView({ block: "start" }));
   };
 
   const { entry, isOnline, files, changes } = state;

@@ -971,8 +971,14 @@ OS-3401). The failure card splits it there, so an older web app shows it too.
 remote resets or closes the connection, before it answers or midway through the
 download, the CLI runs the fetch again at once, with its own 2 minutes. Nobody
 is there to press Retry for a thread an automation or a recurring task started.
-Only the second failure reaches the thread. The CLI doesn't repeat a refused
-login, an unknown host, a refused connection or a timeout, curl's own included.
+Only the second failure reaches the thread.
+
+- `DROPPED` in `worktrees.ts` lists the wordings: those of ssh and curl, and of
+  curl's TLS libraries (OpenSSL, GnuTLS, Git for Windows' Schannel), which each
+  name a cut connection differently.
+- The CLI doesn't repeat a refused login, an unknown host, a refused connection,
+  a 5xx answer or a timeout, curl's own included. That holds when a dropped
+  connection follows the cause in git's output, as behind an SSH proxy.
 
 The thread never starts from the old local copy instead.
 

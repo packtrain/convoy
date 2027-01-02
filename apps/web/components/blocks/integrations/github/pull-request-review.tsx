@@ -406,6 +406,7 @@ export function fileLineComments({
   for (const comment of posted) if (comment.path === path && !comment.outdated && comment.line !== null) thread({ ...comment, line: comment.line }).posted.push(comment);
   for (const comment of review.pending) if (comment.path === path) thread(comment).pending.push(comment);
   if (editor?.path === path) thread(editor).editor = editor;
+  const count = [...threads.values()].reduce((sum, { posted, pending }) => sum + posted.length + pending.length, 0);
   const annotations: DiffLineAnnotation<LineThread>[] = [...threads.values()].map((metadata) => ({
     side: ANNOTATION_SIDES[metadata.anchor.side],
     lineNumber: metadata.anchor.line,
@@ -420,7 +421,7 @@ export function fileLineComments({
   const renderAnnotation = ({ metadata }: DiffLineAnnotation<LineThread>) => (
     <LineThreadView thread={metadata} review={review} onEditorChange={onEditorChange} onQuote={quote} />
   );
-  return { annotations, renderAnnotation, selectedLines };
+  return { annotations, count, renderAnnotation, selectedLines };
 }
 
 function LineThreadView({

@@ -82,7 +82,7 @@ const RECOMMENDED_CLAUDE_CODE_VERSIONS: Record<ClaudeCodeModelSlot, string | und
   "opus-4-7": undefined,
   "opus-4-7-1m": undefined,
   "fable-5-2": "2.1.321",
-  "fable-5-1": undefined,
+  "fable-5-1": "2.1.257",
   fable: undefined,
   "haiku-5-5": "2.1.293",
   haiku: undefined,

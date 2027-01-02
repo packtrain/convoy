@@ -1,6 +1,7 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { CliRunFailure } from "../../lib/contracts/validators";
+import { getCliProfileById } from "./cliProfilesRepo";
 import { MAX_PENDING_SCHEDULED_MESSAGES } from "./constants";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -76,10 +77,12 @@ async function listPendingContinuations(ctx: Ctx, threadId: Id<"cliThreads">): P
   return rows.filter((row) => row.sentBy?.kind === "usageLimit" || row.sentBy?.kind === "apiError");
 }
 
-/** When a failed thread continues by itself. Any other status has no answer: `fire` drops the row then (OS-3486). */
+/** When a failed thread continues by itself; undefined when the send would drop the row: another status, or a deleted profile (OS-3486). */
 export async function getContinuesAt(ctx: Ctx, thread: Doc<"cliThreads">): Promise<number | undefined> {
   if (thread.status !== "failed") return undefined;
-  return (await listPendingContinuations(ctx, thread._id))[0]?.sendAt;
+  const [next] = await listPendingContinuations(ctx, thread._id);
+  const profile = next ? await getCliProfileById(ctx, thread.profileId) : null;
+  return profile && !profile.isDeleted ? next.sendAt : undefined;
 }
 
 /** Cancel and delete a thread's pending automatic continuations; a manual send to a failed thread supersedes them (OS-2837). */

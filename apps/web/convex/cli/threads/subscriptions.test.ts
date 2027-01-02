@@ -234,6 +234,11 @@ describe("delivery (OS-3031)", () => {
     expect(await lastMessage()).toContain(`failed: Process exited with code 1.\n\nIt continues by itself at ${new Date(sendAt).toISOString()}. Don't start a replacement.`);
     expect(await read()).toMatchObject({ status: "failed", continuesAt: sendAt });
 
+    // A deleted profile can't receive the continuation, so its send drops the row.
+    await s.t.run((c) => c.db.patch("cliProfiles", s.profile._id, { isDeleted: true }));
+    expect(await read()).not.toHaveProperty("continuesAt");
+    await s.t.run((c) => c.db.patch("cliProfiles", s.profile._id, { isDeleted: false }));
+
     // A thread that runs again drops the row at its send time, so it is no longer a promise.
     await startRun(s, threadId);
     expect(await read()).not.toHaveProperty("continuesAt");
@@ -242,6 +247,16 @@ describe("delivery (OS-3031)", () => {
     await failRun(s, threadId, { drain: false });
     await s.asUser.mutation(api.cli.scheduledMessages.remove, { scheduledMessageId: _id });
     await drain(s.t);
+    expect(await lastMessage()).not.toContain("continues by itself");
+
+    // The machine was disconnected while the run finished; the coordinator is on another one.
+    const other = await s.ctx.cliProfile(s.user._id, s.project._id, PATHS);
+    await s.t.run((c) => c.db.patch("cliThreads", s.spawner._id, { profileId: other._id }));
+    await failRun(s, threadId, { drain: false, failure: { reason } });
+    await s.t.run((c) => c.db.patch("cliProfiles", s.profile._id, { isDeleted: true }));
+    const sent = (await subscriptionMessages(s, s.spawner._id)).length;
+    await drain(s.t);
+    expect(await subscriptionMessages(s, s.spawner._id)).toHaveLength(sent + 1);
     expect(await lastMessage()).not.toContain("continues by itself");
   });
 
@@ -269,6 +284,15 @@ describe("delivery (OS-3031)", () => {
     const quietMessages = (await subscriptionMessages(s, s.spawner._id)).filter((m) => m.sentBy?.kind === "threadSubscription" && m.sentBy.threadId === quiet);
     expect(quietMessages).toHaveLength(1);
     expect(quietMessages[0]?.text).toContain("so Convoy ended this thread's subscription to it.");
+    expect(quietMessages[0]?.text).not.toContain("threads subscribe");
+
+    // The fifth failure still continues by itself: the last message says how to hear of that run.
+    await s.asUser.mutation(api.users.preferences.upsert, { continueAfterApiError: true });
+    const { threadId: continued } = await s.spawn(["failed"]);
+    for (let i = 0; i < MAX_SUBSCRIPTION_FAILURES; i++) await failRun(s, continued, { failure: { reason: "apiError" } });
+    const last = (await subscriptionMessages(s, s.spawner._id)).at(-1)?.text;
+    expect(last).toContain("It continues by itself at ");
+    expect(last).toContain(`ended this thread's subscription to it. To hear how it ends, subscribe again with \`convoy threads subscribe ${continued}\`.`);
   });
 
   test("the streak is counted as runs settle: a Retry of a delivered failure and stops in between don't erase it", async () => {

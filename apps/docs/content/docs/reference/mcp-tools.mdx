@@ -1280,10 +1280,14 @@ members of one thread group.
 
 Every row carries the same fields as [`get_thread`](#get_thread), so you
 can act on a listed thread — send it a message, spawn a Group child on its
-machine — without a second call. The exception is `contextWindow`, which a
+machine — without a second call. One exception is `contextWindow`, which a
 row carries only when you set `includeContext`. Rows used to include it by
 default, so a caller that reads it from a list needs to pass
 `includeContext: true`. `get_thread` still returns it.
+
+Rows never carry `continuesAt` or `openQuestions`. Before you start a
+replacement for a failed thread, call `get_thread` to see whether it continues
+by itself.
 
 A **thread group or workflow run** appears as a single row (`kind`,
 `childCount`, `aggregateStatus`) rather than as its members, so a page of

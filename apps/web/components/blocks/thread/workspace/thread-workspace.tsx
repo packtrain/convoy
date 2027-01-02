@@ -1051,7 +1051,7 @@ function ThreadWorkspaceBody({
         selectChangesRepo(repo.id);
         setViewRepoId(repo.id);
       }
-      setChangesView({ kind: "run", diffSummary: (repo && scopeRunToRepo(diffSummary, repo)) || diffSummary, file });
+      setChangesView({ kind: "run", diffSummary: (repo && scopeRunToRepo(diffSummary, repo)) || diffSummary, file: { ...file } });
       setActivePanel("changes");
       // Full view has no pane; leaving the flag alone keeps it meaning
       // "the split pane was open", which is what the mode toggle reads.
@@ -1946,7 +1946,7 @@ function ThreadWorkspaceBody({
           // viewer fetches the whole-run patch anyway — so it derives the file
           // list from that patch, exactly as ranges do (OS-1600).
           deriveFilesFromPatch: true,
-          selectedPath: changesView.kind === "run" ? changesView.file.path : undefined,
+          selection: changesView.kind === "run" ? changesView.file : undefined,
           changesTabLabel: changesView.kind === "latest" ? "Latest run" : undefined,
           // Review comments name files from the working directory; a repo-scoped view doesn't, yet.
           review: foreignRepo ? undefined : viewerReview,

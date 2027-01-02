@@ -299,6 +299,37 @@ describe("createWorktree and removeWorktree through an aliased parent (real git)
       });
     });
 
+    // Closest is the one above, whose every answer ends in "unexpected disconnect" and so can't show what the first line alone does.
+    it.each([
+      ["fatal: unable to access 'https://h/timeout.git/': Recv failure: Connection reset by peer", 2],
+      ["fatal: unable to access 'https://h/a.git/': Recv failure: Connection was reset", 2],
+      ["fatal: unable to access 'https://h/a.git/': OpenSSL SSL_read: Connection was reset, errno 10054", 2],
+      ["fatal: unable to access 'https://h/a.git/': OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to h:443", 2],
+      ["fatal: unable to access 'https://h/a.git/': OpenSSL SSL_read: error:0A000126:SSL routines::unexpected eof while reading, errno 0", 2],
+      ["fatal: unable to access 'https://h/a.git/': GnuTLS recv error (-110): The TLS connection was non-properly terminated.", 2],
+      ["fatal: unable to access 'https://h/a.git/': GnuTLS recv error (-54): Error in the pull function.", 2],
+      ["fatal: unable to access 'https://h/a.git/': HTTP/2 stream 1 was not closed cleanly: INTERNAL_ERROR (err 2)", 2],
+      ["fatal: unable to access 'https://h/a.git/': SSL connection timeout", 1],
+    ])("a first request that failed: %s", async (line, tries) => {
+      await withFetch((args) => Promise.reject(new GitCommandError(line, args, 128, `${line}\n`)), async () => {
+        expect(await failure("https://github.com/packtrain/convoy.git")).toBe(`${NETWORK}${line}`);
+        expect(fetches()).toBe(tries);
+      });
+    });
+
+    it.each([
+      ["a broken pipe", ["client_loop: send disconnect: Broken pipe", "fatal: the remote end hung up unexpectedly"], `${NETWORK}client_loop: send disconnect: Broken pipe\n`, 2],
+      ["a TCP reset on connect", ["ssh: connect to host h port 22: Connection reset by peer"], `${NETWORK}ssh: connect to host h port 22: Connection reset by peer\n`, 2],
+      ["a proxy the host refused", ["channel 0: open failed: connect failed: Connection refused", "Connection closed by UNKNOWN port 65535"], `${NETWORK}channel 0: open failed: connect failed: Connection refused\n`, 1],
+      ["a host the proxy couldn't resolve", ["channel 0: open failed: connect failed: Name or service not known", "Connection closed by UNKNOWN port 65535"], `${NETWORK}channel 0: open failed: connect failed: Name or service not known\n`, 1],
+      ["a 503 midway", ["error: RPC failed; HTTP 503 curl 22 The requested URL returned error: 503", "fetch-pack: unexpected disconnect while reading sideband packet"], "", 1],
+    ])("reads every line of git's answer: %s", async (_, lines, copy, tries) => {
+      await withFetch((args) => Promise.reject(new GitCommandError(SSH_FATAL, args, 128, `${[...lines, SSH_FATAL].join("\n")}\n`)), async () => {
+        expect(await failure("git@github.com:packtrain/convoy.git")).toBe(`${copy}${SSH_FATAL}`);
+        expect(fetches()).toBe(tries);
+      });
+    });
+
     it("over SSH, keeps git's line for a cause it doesn't know", async () => {
       await sshPrints("Host key verification failed.");
       expect(await failure("git@github.com:packtrain/convoy.git")).toBe(SSH_FATAL);

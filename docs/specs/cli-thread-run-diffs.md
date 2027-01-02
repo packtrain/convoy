@@ -203,15 +203,21 @@ the label and keeps its own rule, where only Reviewed files start folded.
 - `isGeneratedFile` (`components/custom/diff/generated-files.ts`) decides by
   path alone: known lockfile names, a `generated`, `_generated` or
   `__generated__` folder, and the suffixes code generators use. Test snapshots,
-  `db/schema.rb` and wrapper scripts such as `gradlew` stay open, because a
-  reviewer should read them.
+  `db/schema.rb` and wrapper scripts such as `gradlew` stay open, in a
+  `generated` folder too, because a reviewer should read them.
+- A folded file in the PR's Diff tab shows how many line comments it hides,
+  posted and pending, as a count in its header. Outdated comments have no line
+  in the diff and don't count.
 - `useSectionCollapse` (`patch-file-sections.tsx`) holds the fold state on all
   these screens. Collapse all folds every file. Expand all opens every file,
   generated ones too. The toolbar button reads "Collapse all" on a new diff, so
   opening every generated file at once takes two clicks.
 - A jump to a folded file opens it: a row in the file tree or the Changes card,
   and "Go to comment" in the PR's review popover, also when the jump is what
-  opens the tab.
+  opens the tab. "Go to comment" mounts that file's diff at once (`eager`),
+  since its comment can't be scrolled to before. Picking the same Changes card
+  row again opens the file again. Coming back to the Diff tab, or Refresh,
+  doesn't repeat the last jump.
 - The fold state is not stored. A diff that opens again starts with its
   generated files folded.
 
