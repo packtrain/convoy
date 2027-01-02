@@ -1,4 +1,5 @@
 import { AgentAvatar } from "@/components/blocks/agents/agent-avatar";
+import { TaskListIcon } from "@/components/blocks/project/task-lists/task-list-identity";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import type { ResourceMentionKind } from "@/lib/threads/mention-links";
 import { cn, getInitials } from "@/lib/utils";
@@ -43,8 +44,8 @@ export function RowText({ name, nameClassName = "text-foreground", hint }: { nam
   );
 }
 
-/** An agent's or person's avatar, else the kind's icon in the item's color. */
-export function ResourceIcon({ kind, item: { label, color, avatarUrl } }: { kind: ResourceMentionKind; item: ResourceMentionItem }) {
+/** An agent's or person's avatar, a List's circle, else the kind's icon in the item's color. */
+export function ResourceIcon({ kind, item: { id, label, color, avatarUrl } }: { kind: ResourceMentionKind; item: ResourceMentionItem }) {
   if (kind === "agent") {
     return (
       <span aria-hidden className="flex shrink-0">
@@ -60,6 +61,7 @@ export function ResourceIcon({ kind, item: { label, color, avatarUrl } }: { kind
       </Avatar>
     );
   }
+  if (kind === "list") return <TaskListIcon id={id} color={color} className="size-4" />;
   const { icon: Icon } = RESOURCE_KINDS[kind];
   return <Icon className="size-4 shrink-0" style={color ? { color } : undefined} />;
 }

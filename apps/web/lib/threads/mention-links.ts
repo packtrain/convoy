@@ -16,7 +16,7 @@ export interface ModelMention {
 
 export type ResourceMentionKind = (typeof RESOURCE_MENTION_KINDS)[number];
 
-/** A reference to a project agent, member, workflow or automation; it runs, assigns and notifies nothing. */
+/** A reference to a project agent, member, workflow, automation or List; it runs, assigns and notifies nothing. */
 export interface ResourceMention {
   kind: ResourceMentionKind;
   id: string;
@@ -36,7 +36,7 @@ function toLabel(value: unknown): string | null {
   return (typeof value === "string" && cleanLabel(value)) || null;
 }
 
-/** Attributes of an editor node, pasted HTML or a link back to a mention; null unless they name one. The ID reaches the prompt unseen, so only a Convex ID passes. */
+/** Attributes of an editor node, pasted HTML or a link back to a mention; null unless they name one. The ID reaches the prompt unseen, so only a Convex ID or a system List's key passes. */
 export function toResourceMention(attrs: unknown): ResourceMention | null {
   if (!isRecord(attrs)) return null;
   const kind = RESOURCE_MENTION_KINDS.find((item) => item === attrs.kind);

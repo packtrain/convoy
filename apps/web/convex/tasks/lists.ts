@@ -43,6 +43,7 @@ import {
   type DefaultListId,
   SYSTEM_TASK_LISTS,
 } from "@/lib/task-lists/system-lists";
+import { MAX_ACTIVE_TASK_LISTS } from "@/lib/task-lists/constants";
 import {
   createTaskListSearchText,
   normalizeListName,
@@ -71,6 +72,7 @@ import {
   getLastActiveTaskListByRank,
   getTaskListById,
   insertTaskList,
+  listActiveTaskLists,
   listPinnedTaskListsByProject,
   paginateTaskLists,
   updateTaskList,
@@ -683,6 +685,26 @@ export const listSystemLists = query({
     }
 
     return SYSTEM_TASK_LISTS.map((list) => toSystemTaskListPublic(list.key, access.project));
+  },
+});
+
+/**
+ * What the composer's `@` menu shows of each List: Backlog and Archived, by key, then the active ones in rank order, like the List dropdown. Kept
+ * subscribed in every open tab, so it leaves out what a List's settings change (docs/specs/cli-composer-file-mentions.md#reads).
+ */
+export const listNames = query({
+  args: { projectId: v.id("projects") },
+  returns: v.array(v.object({ _id: v.union(v.id("taskLists"), systemTaskListKeyValidator, v.literal("archived")), name: v.string(), color: v.optional(v.string()) })),
+  handler: async (ctx, args) => {
+    const user = await getOptionalAuthenticatedUser(ctx);
+    const access = user && (await authorizeProjectAccess(ctx, user._id, args.projectId, ProjectPermission.PROJECT_VIEW));
+    if (!access) return [];
+    const lists = await listActiveTaskLists(ctx, args.projectId, MAX_ACTIVE_TASK_LISTS);
+    return [
+      ...SYSTEM_TASK_LISTS.map(({ key, name }) => ({ _id: key, name })),
+      { _id: "archived" as const, name: "Archived" },
+      ...lists.map(({ _id, name, color }) => ({ _id, name, color })),
+    ];
   },
 });
 

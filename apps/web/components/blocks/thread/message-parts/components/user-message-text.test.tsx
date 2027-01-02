@@ -43,12 +43,12 @@ describe("UserMessageText", () => {
   });
 
   // OS-3439. Closest: the model test above and the attachment one below, one per renderer; both assert model attributes.
-  test.each([undefined, [{ storageId: "f", fileName: "a.txt", contentType: "text/plain", fileSize: 1, uploadedAt: 1 }]])("shows agent, workflow and automation mentions by name, with the ID on hover", (attachments) => {
+  test.each([undefined, [{ storageId: "f", fileName: "a.txt", contentType: "text/plain", fileSize: 1, uploadedAt: 1 }]])("shows agent, workflow, automation and List mentions by name, with the ID on hover", (attachments) => {
     const { container } = render(
-      <UserMessageText messageId="m1" attachments={attachments} text="Ask @[Reviewer](agent:ag1), @[Release](workflow:wf1) and @[Nightly](automation:au1), not @[X](task:1)." />
+      <UserMessageText messageId="m1" attachments={attachments} text="Ask @[Reviewer](agent:ag1), @[Release](workflow:wf1), @[Nightly](automation:au1) and @[Backlog](list:backlog), not @[X](task:1)." />
     );
-    expect(container.textContent).toBe("Ask Reviewer, Release and Nightly, not @[X](task:1).");
-    expect([...container.querySelectorAll("[data-resource-mention]")].map((pill) => pill.getAttribute("title"))).toEqual(["Agent Reviewer (ag1)", "Workflow Release (wf1)", "Automation Nightly (au1)"]);
+    expect(container.textContent).toBe("Ask Reviewer, Release, Nightly and Backlog, not @[X](task:1).");
+    expect([...container.querySelectorAll("[data-resource-mention]")].map((pill) => pill.getAttribute("title"))).toEqual(["Agent Reviewer (ag1)", "Workflow Release (wf1)", "Automation Nightly (au1)", "List Backlog (backlog)"]);
   });
 
   // OS-3474. Closest: a decision on a change, which has one line and no prompt above it.

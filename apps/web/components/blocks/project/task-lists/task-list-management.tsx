@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Archive, Circle, CircleDashed, Plus } from "lucide-react";
+import { Circle, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -30,6 +30,7 @@ import {
 import { AppLink } from "@/lib/navigation";
 import type { SystemTaskListItem, TaskListItem } from "./task-list-types";
 import type { TaskListRowActions } from "./task-list-actions-menu";
+import { TaskListIcon } from "./task-list-identity";
 import { TaskListRowControls } from "./task-list-row";
 import { TaskListFormDialog, type CreatedTaskList } from "./task-list-form-dialog";
 import {
@@ -399,7 +400,7 @@ export function TaskListPicker({
       key: BACKLOG_SYSTEM_LIST.key,
       label: BACKLOG_SYSTEM_LIST.name,
       selected: isBacklogSelected,
-      icon: <CircleDashed className="size-3.5 shrink-0 text-muted-foreground" />,
+      icon: <TaskListIcon id={BACKLOG_SYSTEM_LIST.key} />,
       href: backlogHref,
       onClick: onSelectBacklog,
     },
@@ -407,7 +408,7 @@ export function TaskListPicker({
       key: "archived",
       label: "Archived",
       selected: isArchivedSelected,
-      icon: <Archive className="size-3.5 shrink-0 text-muted-foreground" />,
+      icon: <TaskListIcon id="archived" />,
       href: archivedHref,
       onClick: onSelectArchived,
     },

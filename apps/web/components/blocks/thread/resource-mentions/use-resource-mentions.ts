@@ -37,7 +37,7 @@ export function useResourceLists(projectId: Id<"projects"> | undefined, scope: s
   return useQueries(queries);
 }
 
-/** A kind's rows as menu items, by name; those that share one also say how they differ. */
+/** A kind's rows as menu items, by name unless the kind keeps its order; those that share one also say how they differ. */
 export function toResourceItems(kind: ResourceMentionKind, rows: readonly Parameters<(typeof RESOURCE_KINDS)[ResourceMentionKind]["details"]>[0][]): ResourceMentionItem[] {
   const count = new Map<string, number>();
   for (const { name } of rows) count.set(name.toLowerCase(), (count.get(name.toLowerCase()) ?? 0) + 1);
@@ -50,10 +50,10 @@ export function toResourceItems(kind: ResourceMentionKind, rows: readonly Parame
       // The end of the ID, which the pill's tooltip shows too: copies can share a name, a description and a date.
       ...(count.get(row.name.toLowerCase()) !== 1 && { distinction: [...(row.createdAt === undefined ? [] : [new Date(row.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })]), row._id.slice(-5)].join(" · ") }),
     }))
-    .sort((a, b) => a.label.localeCompare(b.label));
+    .sort((a, b) => (RESOURCE_KINDS[kind].keepsOrder ? 0 : a.label.localeCompare(b.label)));
 }
 
-/** The project's agents, people, workflows and automations for the composer's `@` menu, read only while an open query searches them. */
+/** The project's agents, people, workflows, automations and Lists for the composer's `@` menu, read only while an open query searches them. */
 export function useResourceMentions(projectId: Id<"projects"> | undefined) {
   /** The category an open `@` query searches, "all" for a mixed one, null while closed. */
   const [scope, setScope] = useState<string | null>(null);

@@ -1,6 +1,9 @@
 import type { ResourceMention } from "@/lib/threads/mention-links";
 import { cn } from "@/lib/utils";
 import { RESOURCE_KINDS } from "./kinds";
+import { ListMentionIcon } from "./list-icon";
+
+const ICON_CLASS = "mr-1 inline-block size-3.5 align-[-0.125em]";
 
 /** Icon plus the name; the kind and ID show on hover, which tells two of the same name apart. */
 export function ResourceMentionPill({ mention, className }: { mention: ResourceMention; className?: string }) {
@@ -13,7 +16,7 @@ export function ResourceMentionPill({ mention, className }: { mention: ResourceM
       // The icon stays on the line of the name's first word; a long name still wraps.
       className={cn("mx-0.5 whitespace-nowrap font-medium", pillClass, className)}
     >
-      <Icon className="mr-1 inline-block size-3.5 align-[-0.125em]" aria-hidden />
+      {mention.kind === "list" ? <ListMentionIcon id={mention.id} className={ICON_CLASS} /> : <Icon className={ICON_CLASS} aria-hidden />}
       <span className="whitespace-normal">{mention.label}</span>
     </span>
   );
