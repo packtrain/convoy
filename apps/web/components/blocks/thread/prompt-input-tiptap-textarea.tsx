@@ -113,7 +113,7 @@ export interface PromptInputTiptapTextareaProps {
   acceptsFiles?: boolean;
   /** Artifacts the `@` menu lists, from useArtifactMentions (OS-2865). */
   artifactMentions?: ArtifactMentions | null;
-  /** The project's agents, people, workflows and automations for the `@` menu, from useResourceMentions (OS-3439). */
+  /** The project's agents, people, workflows, automations and Lists for the `@` menu, from useResourceMentions (OS-3439). */
   resourceMentions?: ResourceMentions | null;
   /** The project's Skills for the `@` menu; `/` lists the same ones from `slashCommands` (OS-3441). */
   skillMentions?: SkillMentions | null;

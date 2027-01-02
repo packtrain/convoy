@@ -171,7 +171,7 @@ export const MENTION_CATEGORIES: readonly RankedCategory[] = [
     prefix: "model",
     alias: "m",
     icon: Cpu,
-    rank: 9,
+    rank: 10,
     search: ({ sources, query }) => ({
       rows: matchModelMentions(sources.models, query).map((mention) => ({
         key: `model:${mention.runtime}/${mention.model}`,
@@ -191,7 +191,7 @@ export const MENTION_CATEGORIES: readonly RankedCategory[] = [
     prefix: "file",
     alias: "f",
     icon: FileIcon,
-    rank: 8,
+    rank: 9,
     search: ({ sources: { files }, scoped }) => {
       if (!files?.isOnline) {
         const text = files ? "Can't search files while the CLI is offline" : "Choose a working directory to search its files";
@@ -273,6 +273,7 @@ export const MENTION_CATEGORIES: readonly RankedCategory[] = [
   },
   resourceCategory("workflow", { alias: "w", rank: 6 }),
   resourceCategory("automation", { alias: "au", rank: 7 }),
+  resourceCategory("list", { alias: "l", rank: 8 }),
 ];
 
 const MIXED_ORDER = [...MENTION_CATEGORIES].sort((a, b) => a.rank - b.rank);
