@@ -39,7 +39,8 @@ holds a kernel flock that the new lock cannot see, so start also fails while
 the control socket answers.
 State lives in the control account's private `~/.convoy/service` directory, outside
 repositories. Directories/files must be owned by the control account and private;
-symlink state is rejected. The socket is mode 0600. No TCP listener exists.
+symlink state is rejected. Two starts may create these directories at the same
+time: each accepts a directory the other made and still checks it. The socket is mode 0600. No TCP listener exists.
 On Windows (CLI 0.260.0, OS-2986) there is no socket: the service listens on a
 named pipe renamed at each start and publishes it, with a key, in the private
 record `~/.convoy/service/control.json`. Client and service each prove the key

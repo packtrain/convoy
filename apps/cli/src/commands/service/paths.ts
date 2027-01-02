@@ -157,7 +157,8 @@ export function servicePaths(home = homedir(), create = true) {
   for (const target of [home, join(home, ".convoy"), directory]) {
     if (!existsSync(target)) {
       if (!create) continue;
-      mkdirSync(target, { mode: 0o700 });
+      // recursive: a concurrent start may create it first. It is checked below either way.
+      mkdirSync(target, { mode: 0o700, recursive: true });
     }
     const info = lstatSync(target);
     if (!info.isDirectory() || realpathSync(target) !== target || info.uid !== process.getuid?.() ||
@@ -193,7 +194,7 @@ export function leasePath(identity: string, home = homedir(), create = true): st
   const directory = join(servicePaths(home, create).directory, "leases");
   if (!existsSync(directory)) {
     if (!create) return join(directory, `${identity}.lease`);
-    mkdirSync(directory, { mode: 0o700 });
+    mkdirSync(directory, { mode: 0o700, recursive: true });
   }
   const info = lstatSync(directory);
   const unsafe = process.platform === "win32" ? info.isSymbolicLink() : info.uid !== process.getuid?.() || (info.mode & 0o077);
