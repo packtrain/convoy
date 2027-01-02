@@ -263,13 +263,11 @@ export function TaskDetailSidebar({
   // "is there a project route" — see `TimelineThreadContext`. Memoized because
   // the timeline's merge memo depends on it: a fresh object per render would
   // re-sort the whole loaded window on every paint.
-  const threadContext: TimelineThreadContext | undefined = useMemo(
-    () =>
-      projectId && organizationSlug && projectAlias && permissions.canUseThreads
-        ? { projectId, organizationSlug, projectAlias }
-        : undefined,
-    [projectId, organizationSlug, projectAlias, permissions.canUseThreads]
+  const projectRoute = useMemo(
+    () => (projectId && organizationSlug && projectAlias ? { projectId, organizationSlug, projectAlias } : undefined),
+    [projectId, organizationSlug, projectAlias]
   );
+  const threadContext: TimelineThreadContext | undefined = permissions.canUseThreads ? projectRoute : undefined;
   const hasThreadComposer = !!threadContext;
   // The thread side is open by default (docs/specs/task-timeline.md).
   const [composerMode, setComposerMode] = useState<TimelineComposerMode>("thread");
@@ -634,6 +632,7 @@ export function TaskDetailSidebar({
           <TaskTimeline
             task={task}
             threadContext={threadContext}
+            projectRoute={projectRoute}
             composerMode={composerMode}
             onComposerModeChange={setComposerMode}
             threadFocusRequestKey={threadsComposerFocusRequest}

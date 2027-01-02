@@ -99,10 +99,11 @@ async function toAutomations(ctx: QueryCtx, viewerId: Id<"users">, rows: Doc<"au
     )
   );
   const onEvents = rows.filter((row) => row.trigger.source).map(({ _id }) => _id);
-  const blocks = new Map(onEvents.length > 0 ? (await ctx.runQuery(internal.integrations.events.blocked, { automationIds: onEvents })).map(({ automationId, block }) => [automationId, block]) : []);
+  const blocks = new Map(onEvents.length > 0 ? (await ctx.runQuery(internal.integrations.events.blocked, { automationIds: onEvents })).map(({ automationId, ...why }) => [automationId, why]) : []);
   return Promise.all(rows.map(async (row) =>
     toAutomation(row, {
-      startBlock: blocks.get(row._id),
+      startBlock: blocks.get(row._id)?.block,
+      eventError: blocks.get(row._id)?.error,
       // Whatever was on the list may be gone by now, and then there is nothing to confirm.
       toolsPaused: row.tools?.paused !== undefined && (await listAutomationTools(ctx, row._id)).length > 0,
       actingUser: people.get(row.actingUserId) ?? { name: "Unknown" },
@@ -638,8 +639,8 @@ export const noteEdit = internalMutation({
 /** An admin's one click that lets a changed automation use its tools again, for the `review` they saw. It takes no API key. */
 export const confirmTools = mutation({
   args: { automationId: v.id("automations"), review: v.string() },
-  returns: v.null(),
-  handler: async (ctx, args): Promise<null> => ctx.runMutation(internal.integrations.automationTools.save, args),
+  returns: v.string(),
+  handler: async (ctx, args): Promise<string> => ctx.runMutation(internal.integrations.automationTools.save, args),
 });
 
 /** The integrations' side saved the list for what the automation does now, its rule `from`. Threads that started from an earlier rule don't get it. */

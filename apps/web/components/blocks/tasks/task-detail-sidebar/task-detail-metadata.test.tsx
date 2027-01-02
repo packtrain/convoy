@@ -92,6 +92,7 @@ vi.mock("next/link", () => ({
 vi.mock("convex/react", () => ({
   useQuery: (...args: unknown[]) => useQueryMock(...args),
   useMutation: () => vi.fn(),
+  useConvex: () => ({ query: vi.fn() }),
 }));
 
 vi.mock("@/components/blocks/tasks/task-ref-with-type", () => ({
@@ -487,6 +488,25 @@ describe("TaskDetailMetadata", () => {
 
     // Popover is mocked open in this file, so the card's title repeats the label.
     expect(screen.getByRole("button", { name: "Reviewer for Alice" })).toBeTruthy();
+  });
+
+  test("a task an automation created links to it in the Created row", () => {
+    render(
+      <TaskDetailMetadata
+        task={createTask({
+          createdBy: "user_1" as Id<"users">,
+          createdByName: "Alice",
+          createdAttribution: { kind: "automation", automationId: "auto_1" as Id<"automations">, name: "Triage bugs" },
+        })}
+        projectId={projectId}
+        organizationSlug="contoso"
+        projectAlias="OS"
+        onUpdate={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("link", { name: "Triage bugs" }).getAttribute("href")).toBe("/o/contoso/OS/settings/automations/auto_1");
+    expect(screen.getByRole("button", { name: "Alice" })).toBeTruthy();
   });
 
   test("renders metadata rows with List between Parent and Type", () => {

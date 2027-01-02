@@ -27,7 +27,7 @@ import {
 } from "@/convex/lib/contracts/automations";
 import type { ConditionOptions, TaskConditionOptions } from "@/convex/automations/lib/validators";
 import { BACK_LINK_LABEL_NAME } from "@/convex/lib/contracts/github";
-import type { EventField } from "@/convex/lib/contracts/integrations";
+import type { EventField, SettingValue } from "@/convex/lib/contracts/integrations";
 import { visibleName } from "@/lib/integrations/naming";
 import { BACKLOG_SYSTEM_LIST_KEY } from "@/lib/task-lists/system-lists";
 import { conditionIcon, operatorLabel } from "./automation-catalog";
@@ -112,7 +112,7 @@ const EMPTY_TEXT: Record<AutomationAbout, string> = {
 const MENU_MAX = 10;
 
 /** Where a connection's event is read, and with which settings. */
-type EventTarget = { projectId: Id<"projects">; connectionId: Id<"connectorConnections">; settings: Record<string, string | number | boolean> };
+type EventTarget = { projectId: Id<"projects">; connectionId: Id<"connectorConnections">; settings: Record<string, SettingValue> };
 
 /** Whether a condition can be changed. One whose field the service's catalog lost still counts until it is removed. */
 export const isKnownCondition = (fields: readonly TriggerField[], { field, operator }: AutomationCondition) => fields.some(({ path, operators }) => path === field && operators.includes(operator));

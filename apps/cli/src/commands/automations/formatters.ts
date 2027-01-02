@@ -52,12 +52,13 @@ export function formatCondition(condition: Condition, known: ConditionOptions = 
 }
 
 /** The warning that takes the last result's place, or null (docs/specs/automations.md#ui). */
-export function formatProblem(automation: Automation): string | null {
+export function formatProblem(automation: Automation, whole = false): string | null {
   if (automation.pauseReason === "run_limit") return `Paused after ${automation.runWindow?.count ?? "too many"} runs in an hour`;
   if (automation.startBlock === "gone") return "The connection it starts on is gone";
   if (automation.startBlock === "resource") return "Its connection lost access to what it starts on";
   if (automation.startBlock === "waiting") return "Doesn't start until a project admin allows it";
   if (automation.toolsPaused && automation.trigger.source) return "Doesn't start until a project admin approves an edit";
+  if (automation.eventError) return whole ? automation.eventError : "Its event couldn't be turned on";
   const { lastRun } = automation;
   if (lastRun?.reason === "unavailable" && lastRun.missing) return MISSING[lastRun.missing](automation.actingUser.name);
   if (lastRun?.reason === "round_limit") return "Round limit reached";
@@ -102,7 +103,7 @@ export function printAutomation(automation: Automation, names: ConditionOptions 
   const { source } = automation.trigger;
   if (source) console.log(`  Connection: ${source.connectionId}`);
   for (const { name, value, shown } of source?.settings ?? []) console.log(`  Set: ${name}=${value}${shown === undefined ? "" : ` (${shown})`}`);
-  const problem = formatProblem(automation);
+  const problem = formatProblem(automation, true);
   if (problem) console.log(chalk.yellow(`  Warning: ${problem}`));
   if (automation.trigger.outsideAuthors) console.log("  Outside authors: on");
   if (tools?.allowed.length) console.log(`  Runs without asking: ${formatTools(tools.allowed)}`);

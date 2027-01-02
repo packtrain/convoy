@@ -16,16 +16,18 @@ import { TimelineThreadRowCard } from "./timeline-thread-row";
 export function TimelineBlockRow({
   block,
   threadContext,
+  projectRoute,
   onUpdateComment,
   onDeleteComment,
 }: {
   block: TimelineBlock;
   threadContext?: TimelineThreadContext;
+  projectRoute?: TimelineThreadContext;
   onUpdateComment: (commentId: Id<"taskComments">, content: string) => Promise<void>;
   onDeleteComment: (commentId: Id<"taskComments">) => Promise<void>;
 }) {
   if (block.kind === "activity-group") {
-    return <TimelineActivityGroup activities={block.activities} />;
+    return <TimelineActivityGroup activities={block.activities} projectRoute={projectRoute} />;
   }
 
   if (block.kind === "comment") {

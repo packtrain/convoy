@@ -164,7 +164,9 @@ connected service, for example when someone creates an issue in Linear:
 1. Open **Project settings → Automations** and create an automation.
 2. Under **Trigger**, pick the connection and then the event. The search finds the
    events of all your connections.
-3. Fill in what the event needs, for example the Linear team.
+3. Fill in what the event needs, for example the Linear team. For most services you pick
+   it from a list. Where Convoy can't get the list, or the
+   list doesn't have it, enter its ID. A link isn't an ID.
 4. To start only on some of them, click **Add condition**. For a Linear issue you can
    pick **Labels** and then **Bug**. All conditions have to pass.
 5. Write what the thread should do, then click **Save**. Type `{{` to name a field of
@@ -187,6 +189,9 @@ trigger. Changing the trigger or its settings starts over.
 The conditions come from what the service says about its event, so each event has its
 own. A few services say nothing about it. Then the form tells you that there are no
 fields to filter on.
+
+If the event can't be turned on, for example because a board doesn't exist, the
+automation's page shows the reason. Correct the setting and save again.
 
 A thread gets everything the service says about the item. It can take a minute
 or two, because for some events Composio checks the service on a timer.

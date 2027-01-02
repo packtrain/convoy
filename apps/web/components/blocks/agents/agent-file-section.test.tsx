@@ -66,6 +66,12 @@ describe("AgentMemorySection", () => {
     expect(screen.getByText("18 B of 16 KB")).toBeTruthy();
     expect(screen.getByText("Reviewer for Ana")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save memory" })).toHaveProperty("disabled", true);
+
+    // A member's own change names them, with their card.
+    cleanup();
+    useQueryMock.mockReturnValue({ path: "MEMORY.md", content: "", bytes: 0, updatedAt: Date.now(), updatedBy: "user_1", updatedByName: "Ana" });
+    render(<AgentMemorySection owner={{ projectAgentId }} canManage />);
+    expect(screen.getByRole("button", { name: "Ana" })).toBeTruthy();
   });
 
   test("saving overwrites MEMORY.md with a write edit", async () => {

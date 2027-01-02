@@ -92,10 +92,11 @@ type Admin = Awaited<ReturnType<typeof requireAdmin>>;
 /**
  * Saves the list an admin chose, or without `tools` confirms the one there is. Either way it counts for the automation as it is now, so
  * `review` has to be what the admin saw. `rule` is the rule's number when they did, if the same save changed it. Only for a person (`requirePerson`).
+ * Returns the `review` from now on, as their own click changed it too.
  */
 export const save = internalMutation({
   args: { automationId: v.id("automations"), tools: v.optional(v.array(chosenTool)), review: v.optional(v.string()), rule: v.optional(v.number()), apiKey: v.optional(v.string()) },
-  returns: v.null(),
+  returns: v.string(),
   handler: async (ctx, { automationId, tools, review, rule, apiKey }) => {
     await requirePerson(ctx, { apiKey });
     const automation = await ensure(getAutomationById(ctx, automationId)).notNull(errors.automation);
@@ -103,7 +104,7 @@ export const save = internalMutation({
     const rows = await listAutomationTools(ctx, automationId);
     ensure(review).eq(reviewOf(rule ?? automation.ruleNumber ?? 0, rows), errors.automationStale);
     await saveList(ctx, admin, automation, { rows, tools }, connectionReader(ctx));
-    return null;
+    return reviewOf(automation.ruleNumber ?? 0, await listAutomationTools(ctx, automationId));
   },
 });
 

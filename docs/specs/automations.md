@@ -1590,10 +1590,10 @@ convoy automations fields --on <trigger>|<connection>:<event> [--json]
   `checks-failed`. Each arrives in its Trigger's slice.
 - For a connection's event `--on` takes `linear:issue-created`: the connection by ID, name or service, and the
   event's name with hyphens, or its ID. `--set team=Engineering` fills in a setting, by its name or label. The value is
-  an ID or a name that the service lists. On `update`, `--set` alone changes that setting, `--set team=` clears it, and either drops settings the event doesn't have anymore.
+  an ID, or a name that the service lists. [A link is refused](connectors.md#an-id-not-a-link) where a setting takes an ID. When [the list](connectors.md#the-values-of-a-setting) can't be read, a value with a digit in it counts as the ID and a line says so, and any other one is refused. After a change of the board, the server refuses a list that was picked on the old one, unless the same command [names it again or clears it](connectors.md#settings-that-belong-to-another). On `update`, `--set` alone changes that setting, `--set team=` clears it, and either drops settings the event doesn't have anymore.
   Without `--on` the stored connection and event have to be there still, by their IDs.
   `convoy connectors events` lists the events by connection. With `--connection` and `--event` it prints one event's
-  settings and their values. `--do task` makes a task from the event, and takes no path or profile. The command never allows the event. It prints [who has to](connectors.md#who-may-use-an-event) and where.
+  settings and their values, and `--values list --set board=Roadmap` prints what one setting can be. `--do task` makes a task from the event, and takes no path or profile. The command never allows the event. It prints [who has to](connectors.md#who-may-use-an-event) and where.
 - `--do` takes `thread`, `task`, or `guide`. A pair that does not fit is
   refused with the server's message. `--do guide` refuses `--agent`,
   `--foreground`, and `--run-in local`. Its `--prompt` or `--prompt-file`
@@ -1738,12 +1738,15 @@ The list:
   shows 4 matches, and "More in Linear" opens it with the same search. The connection's name matches too, so "linear" finds its events. That name is left out of the search inside the connection.
 - On a phone both levels are in the bottom drawer, which scrolls as a whole. The row that goes back stays in sight.
 - Connections show with the **Connections preview** on, and also on an Automation that starts on an event already.
+- **The field** shows the event's name and then the connection's. Only the connection's name is cut, unless the event's alone is too wide. In the list of connections the event's name
+  also comes first, but the connection keeps at least 80 px, as its row is for picking it. Both names show in full on hover.
 
 **Under the picker**, the [outside-text warning](connectors.md#event-extras) appears when it applies. Its wording follows the Action.
 The number of [events this month](connectors.md#what-events-cost) shows once the event was asked for.
 Required settings come next. "More settings" reveals the optional ones. It sits 16 px below
 the preceding field or warning, with the usual 32 px gap before Conditions.
-A setting whose values the service lists is a dropdown with a search.
+A setting whose values the service lists is a dropdown with a search, which reads them when it opens. One that depends on another says "Choose a board first", and is empty again when the board changes.
+The search also takes the ID of something that isn't listed. When [the list](connectors.md#the-values-of-a-setting) can't be read, the field takes the ID. A setting that takes several values has the picker of the conditions.
 
 ### An Automation's page
 
@@ -1756,7 +1759,7 @@ connection's event are all counted.
 
 An existing Automation's page has two tabs under the header, **Edit** and
 **Runs**. Edit has the form with Delete, Cancel and Save, and opens by
-default. What is about the whole Automation, such as a warning, stays above
+default. What is about the whole Automation, such as a warning or [why its event isn't on](connectors.md#turning-an-event-on-and-off), stays above
 the tabs. `?tab=runs` in the address opens Runs, as a connection's page keeps
 its tab, and so does the old `#automation-runs`. The page opens at the top,
 also from far down the list, and changing tabs doesn't scroll it. Changing tabs keeps unsaved

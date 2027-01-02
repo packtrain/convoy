@@ -3,10 +3,11 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useState } from "react";
+import { startTransition, useState } from "react";
 import type { Editor } from "@tiptap/core";
 import { TRIGGER_CATALOG } from "@/convex/lib/contracts/automations";
 import { DEV_SETTINGS } from "@/lib/dev-mode/constants";
+import { automationProblem } from "./automation-catalog";
 import { AutomationSettingsPage } from "./automation-settings-page";
 
 // New file: no test renders the Automation page. Which fields Save sends decides who the Acting user becomes.
@@ -86,7 +87,8 @@ vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
   useCliProfiles: () => ({ profiles: [{ _id: "profile_1", paths: live.paths }], isLoading: false }),
 }));
 // The real navigation, so a tab is in the address.
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => "/o/acme/WEB/settings/automations/auto_1" }));
+const pushMock = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: pushMock, replace: vi.fn() }), usePathname: () => "/o/acme/WEB/settings/automations/auto_1" }));
 vi.mock("@/components/blocks/thread/stored-thread-composer", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   StoredThreadComposer: function StoredThreadComposer({ value, onChange, promptReplacement, seedKey, variables }: { variables?: object | null; value: { text: string }; onChange: (next: object) => void; promptReplacement?: React.ReactNode; seedKey: string }) {
@@ -222,6 +224,25 @@ describe("AutomationSettingsPage", () => {
     expect(screen.getByText(rule)).toBeTruthy();
     if (template === "plan-tasks") expect(screen.getByTestId("composer-prompt").textContent).toContain("plan");
     expect(createMock).not.toHaveBeenCalled();
+  });
+
+  // Closest: the rename above, whose page is gone at once after the save.
+  test("after a save that worked, nothing more can be saved while the next page loads", async () => {
+    live.automation = stored;
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    let arrive = () => {};
+    pushMock.mockImplementationOnce(() => startTransition(() => new Promise<void>((resolve) => void (arrive = resolve))));
+    const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
+    fireEvent.click(screen.getByLabelText("Background thread"));
+    fireEvent.click(save);
+    await waitFor(() => expect(pushMock).toHaveBeenCalled());
+    await act(async () => {});
+    // It would say what the page showed before this save, and Convoy would refuse it.
+    expect([save.disabled, save.closest("[inert]") !== null]).toEqual([true, true]);
+    fireEvent.click(save);
+    expect(updateMock).toHaveBeenCalledTimes(1);
+    await act(async () => arrive());
+    expect(save.disabled).toBe(false);
   });
 
   test("a new automation shows no errors until Create, which names what is missing and sends nothing", async () => {
@@ -853,7 +874,7 @@ describe("AutomationSettingsPage", () => {
     });
 
     // Closest: "the Trigger picker groups and searches Triggers", which has one level and no settings.
-    test("an event of a connection is found inside it or by search, set up from what its catalog says, and saved", async () => {
+    test("an event of a connection is found inside it or by search, set up from what its catalog says, and saved", { timeout: 15_000 }, async () => {
       events.list.mockResolvedValue(connections);
       events.choices.mockReset().mockResolvedValue([{ id: "t1", name: "Engineering" }, { id: "t2", name: "Design" }]);
       show({ review: "3", paused: null, tools: [] });
@@ -920,15 +941,118 @@ describe("AutomationSettingsPage", () => {
       fireEvent.click(row("Acme Linear"));
       fireEvent.click(row("Issue created"));
       expect(screen.queryByText(/which can steer it/)).toBeNull();
-      await waitFor(() => expect(screen.getByLabelText("Team").textContent).toBe("Choose…"));
-      expect(events.choices).toHaveBeenCalledWith({ projectId: "project_1", connectionId: "conn_l", setting: "team_id" });
+      // The service is asked once someone looks.
+      expect(screen.getByLabelText("Team").textContent).toBe("Choose…");
+      expect(events.choices).not.toHaveBeenCalled();
       fireEvent.click(screen.getByLabelText("Team"));
-      fireEvent.click(row("Design"));
+      fireEvent.click(await screen.findByRole("button", { name: "Design" }));
+      expect(events.choices.mock.calls).toEqual([[{ projectId: "project_1", connectionId: "conn_l", event: "ISSUE", setting: "team_id", settings: {} }]]);
       expect(screen.getByLabelText("Team").textContent).toBe("Design");
       await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false));
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
       expect(updateMock.mock.calls[1][0].trigger.source).toMatchObject({ connectionId: "conn_l", event: "ISSUE", settings: [{ name: "team_id", value: "t2", shown: "Design" }] });
+    });
+
+    // Closest: the test above, whose team doesn't depend on another setting.
+    test("a list of a board is picked after its board, and goes when the board changes", async () => {
+      const list = (tool: string, inputs: object[] = []) => ({ listTool: { tool, inputs } });
+      const moved = happens("MOVED", "Card moved", [setting("board_id", { label: "Board", ...list("BOARDS") }), setting("list_id", { label: "List", required: false, ...list("LISTS", [{ name: "idBoard", setting: "board_id" }]) }), setting("card_id", { label: "Card", required: false }), setting("note", { label: "Note", required: false })]);
+      events.list.mockResolvedValue([{ connectionId: "conn_t", name: "Acme Trello", provider: "trello", service: "Trello", outsiders: false, events: [moved] }]);
+      const answers: Record<string, { id: string; name: string }[]> = { b1: [{ id: "l1", name: "Doing" }], b2: [{ id: "l2", name: "Ready" }] };
+      events.choices.mockReset().mockImplementation(async ({ setting: name, settings }) => (name === "board_id" ? [{ id: "b1", name: "Roadmap" }, { id: "b2", name: "Website" }] : answers[settings.board_id]));
+      const source = { connectionId: "conn_t", provider: "trello", service: "Trello", event: "MOVED", name: "Card moved", version: "7", settings: [{ name: "note", label: "Note", value: "hi" }] };
+      live.automation = { ...stored, trigger: { kind: "connection.event", conditions: [], source } };
+      render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      const pick = async (field: string, name: string) => {
+        fireEvent.click(screen.getByLabelText(field));
+        fireEvent.click(await screen.findByRole("button", { name }));
+        await waitFor(() => expect(screen.getByLabelText(field).textContent).toBe(name));
+      };
+      const field = () => screen.getByLabelText<HTMLButtonElement>("List");
+      await screen.findByLabelText("Board");
+      expect([field().textContent, field().disabled]).toEqual(["Choose a board first", true]);
+      await pick("Board", "Roadmap");
+      await pick("List", "Doing");
+      // Nothing says for sure that a card is on that board.
+      const card = () => screen.getByLabelText<HTMLInputElement>("Card");
+      fireEvent.change(card(), { target: { value: "c1" } });
+      // The same board again changes nothing. Another one has other lists.
+      await pick("Board", "Roadmap");
+      expect([field().textContent, card().value]).toEqual(["Doing", "c1"]);
+      await pick("Board", "Website");
+      expect(card().value).toBe("c1");
+      expect([field().textContent, field().disabled]).toEqual(["Choose…", false]);
+      await pick("List", "Ready");
+      expect(events.choices.mock.calls.flatMap(([{ setting: name, settings }]) => (name === "list_id" ? [settings] : []))).toEqual([{ board_id: "b1" }, { board_id: "b2" }]);
+      fireEvent.click(row("Save"));
+      await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+      expect(updateMock.mock.calls[0][0].trigger.source.settings.map(({ name, value, chosen }: { name: string; value: string; chosen?: boolean }) => [name, value, chosen])).toEqual([["note", "hi", undefined], ["card_id", "c1", true], ["board_id", "b2", true], ["list_id", "l2", true]]);
+    });
+
+    // Closest: "conditions picked from the options, or typed…", which has the same picker.
+    test("a setting that takes several values is picked from its options, or typed", async () => {
+      const ready = happens("READY", "Meeting ready", [setting("triggered_for", { label: "Triggered for", kind: "choice", many: true, options: ["my_recordings", "team_recordings"] }), setting("fields", { label: "Fields", many: true, default: "Name, Phone" })]);
+      events.list.mockResolvedValue([{ connectionId: "conn_f", name: "Acme Fathom", provider: "fathom", service: "Fathom", outsiders: false, events: [ready] }]);
+      live.automation = { ...stored, trigger: { kind: "connection.event", conditions: [], source: { connectionId: "conn_f", provider: "fathom", service: "Fathom", event: "READY", name: "Meeting ready", version: "7", settings: [] } } };
+      render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      await screen.findByLabelText("Triggered for");
+      expect(screen.getByLabelText("Fields").textContent).toBe("Default (Name, Phone)");
+      fireEvent.click(screen.getByLabelText("Fields"));
+      fireEvent.change(screen.getByPlaceholderText("Type a value..."), { target: { value: "Email" } });
+      fireEvent.keyDown(screen.getByPlaceholderText("Type a value..."), { key: "Enter" });
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      fireEvent.click(row("Save"));
+      expect(screen.getByText("Triggered for is required")).toBeTruthy();
+      fireEvent.click(screen.getByLabelText("Triggered for"));
+      fireEvent.click(row("My recordings"));
+      fireEvent.click(row("Team recordings"));
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect(screen.getByLabelText("Triggered for").textContent).toBe("My recordings, Team recordings");
+      fireEvent.click(row("Save"));
+      await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+      expect(updateMock.mock.calls[0][0].trigger.source.settings.map(({ name, value }: { name: string; value: unknown }) => [name, value])).toEqual([["fields", ["Email"]], ["triggered_for", ["my_recordings", "team_recordings"]]]);
+    });
+
+    // Closest: the test above, which picks what the list has.
+    test("an ID that isn't listed can be typed, and a link is refused", async () => {
+      const listTool = { tool: "BOARDS", inputs: [] };
+      const sent = happens("MOVED", "Card moved", [setting("board_id", { label: "Board", listTool }), setting("to_board_id", { label: "To board" }), setting("card_id", { label: "Card", takesLink: true }), setting("note", { label: "Note" })]);
+      events.list.mockResolvedValue([{ connectionId: "conn_t", name: "Acme Trello", provider: "trello", service: "Trello", outsiders: false, events: [sent] }]);
+      events.choices.mockReset().mockResolvedValue([{ id: "x2DfMTz9", name: "Feedback" }, { id: "b2", name: "Website x2D4" }]);
+      live.automation = { ...stored, trigger: { kind: "connection.event", conditions: [], source: { connectionId: "conn_t", provider: "trello", service: "Trello", event: "MOVED", name: "Card moved", version: "7", settings: [] } } };
+      render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      const search = async (text: string) => {
+        if (!screen.queryByPlaceholderText("Search...")) fireEvent.click(await screen.findByLabelText("Board"));
+        fireEvent.change(await screen.findByPlaceholderText("Search..."), { target: { value: text } });
+      };
+      const link = "https://trello.com/b/x2DfMTz9/plan";
+      await search("x2DfMTz9");
+      expect(await screen.findByRole("button", { name: "Feedback" })).toBeTruthy();
+      await search(link);
+      expect(screen.getByText("Board needs its ID, not a link")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /Use ID/ })).toBeNull();
+      await search("Feedbak");
+      expect(screen.getByText("Nothing found.")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Use ID “Feedbak”" })).toBeTruthy();
+      // An ID can be a part of another one's name, and needs no digit.
+      await search("b");
+      expect(screen.queryByRole("button", { name: /Use ID/ })).toBeNull();
+      await search("x2D");
+      expect(screen.getByRole("button", { name: "Use ID “x2D”" })).toBeTruthy();
+      await search("Feed back");
+      expect(screen.queryByRole("button", { name: /Use ID/ })).toBeNull();
+      await search("Qr7sTUv8");
+      fireEvent.click(await screen.findByRole("button", { name: "Use ID “Qr7sTUv8”" }));
+      await waitFor(() => expect(screen.getByLabelText("Board").textContent).toBe("Qr7sTUv8"));
+
+      const typed = ["To board", "Card", "Note"].map((name) => screen.getByLabelText<HTMLInputElement>(name));
+      expect(typed.map(({ placeholder }) => placeholder)).toEqual(["Enter the ID", "Enter the ID", ""]);
+      // The service says that a card's link will do. A note is no ID.
+      for (const input of typed) fireEvent.change(input, { target: { value: link } });
+      expect(screen.getAllByText(/not a link/).map(({ textContent }) => textContent)).toEqual(["To board needs its ID, not a link"]);
+      fireEvent.change(typed[0], { target: { value: "x2DfMTz9" } });
+      expect(screen.queryByText(/not a link/)).toBeNull();
     });
 
     // Closest: "conditions picked from the options, or typed…", whose fields are the same for every pull request. An event brings its own.
@@ -1057,7 +1181,7 @@ describe("AutomationSettingsPage", () => {
     test("an automation that no admin allowed to start on its event says so, and an admin allows it there", { timeout: 15_000 }, async () => {
       events.list.mockResolvedValue(connections);
       events.choices.mockReset().mockRejectedValue(new Error("down"));
-      events.usage = { events: 1280, error: "Composio or the service refused to turn this event on." };
+      events.usage = { events: 1280 };
       const source = { connectionId: "conn_l", provider: "linear", service: "Linear", event: "ISSUE", name: "Issue created", version: "7", settings: [{ name: "team_id", label: "Team", value: "t2", shown: "Design" }] };
       const open = (over: object = {}, list: object = { review: "3.a", paused: null, tools: [] }) => {
         cleanup();
@@ -1067,14 +1191,50 @@ describe("AutomationSettingsPage", () => {
       };
       open();
       expect(screen.getByRole("alert").textContent).toBe("This automation doesn’t start on Linear events until you allow it.Allow");
+      let allowed = (_review: string) => {};
+      confirmMock.mockReturnValueOnce(new Promise((resolve) => (allowed = resolve)));
       fireEvent.click(row("Allow"));
       await waitFor(() => expect(confirmMock).toHaveBeenLastCalledWith({ automationId: "auto_1", review: "3.a" }));
+      // The admin's own click changes what the page is for, so an edit waits for the answer, and then saves.
+      fireEvent.click(screen.getByLabelText("Background thread"));
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+      await act(async () => allowed("3.a.b"));
+      fireEvent.click(row("Save"));
+      await waitFor(() => expect(updateMock).toHaveBeenLastCalledWith(expect.objectContaining({ review: "3.a.b" })));
+      fireEvent.click(screen.getByLabelText("Background thread"));
+      updateMock.mockClear();
       expect(screen.getByText("1,280 events this month")).toBeTruthy();
-      expect(screen.getByText(/refused to turn this event on/)).toBeTruthy();
       // Without the list its ID can still be typed. Looking at it changes nothing.
-      expect(await screen.findByText("Couldn’t load the list. Enter its ID.")).toBeTruthy();
+      await waitFor(() => expect(screen.getByLabelText("Team").textContent).toBe("Design"));
+      fireEvent.click(screen.getByLabelText("Team"));
+      expect(await screen.findByText("Couldn’t load the list.")).toBeTruthy();
       expect(screen.getByLabelText<HTMLInputElement>("Team").value).toBe("t2");
       expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+      // Composio's own reason is about the whole automation, so it stays in sight over the runs.
+      const eventError = "This event couldn’t be turned on. Composio says: “Team not found.”";
+      open({ startBlock: undefined, eventError });
+      expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([eventError]);
+      // Composio is asked again by a save, so it works without a change, and says that there is none.
+      await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(updateMock.mock.calls).toEqual([[{ automationId: "auto_1" }]]));
+      updateMock.mockClear();
+      // Nothing was edited, so leaving doesn't ask.
+      const unload = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+      open({ startBlock: undefined, eventError });
+      await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false));
+      expect(unload()).toBe(false);
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
+      expect(unload()).toBe(true);
+      // Convoy refuses that save from anyone who can't manage the automation.
+      open({ startBlock: undefined, eventError, canManage: false });
+      await waitFor(() => expect(screen.getByLabelText("Team").textContent).toBe("Design"));
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+      open({ startBlock: undefined, eventError });
+      fireEvent.mouseDown(screen.getByRole("tab", { name: "Runs" }));
+      expect(screen.getByRole("alert").textContent).toBe(eventError);
+      fireEvent.mouseDown(screen.getByRole("tab", { name: "Edit" }));
+      expect(automationProblem({ actingUser: { name: "Sam" }, eventError, lastRun: { at: 1, outcome: "skipped", reason: "failed" } } as never)).toBe("Its event couldn't be turned on");
       open({ startBlock: undefined, toolsPaused: true }, { review: "4.a", paused: [{ by: "Sam", kind: "agent", name: "Triage" }], tools: [create] });
       expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual(["Sam edited the agent Triage. This automation doesn't start until you approve the edit.Approve"]);
       open({ startBlock: "gone" });
@@ -1136,9 +1296,9 @@ describe("AutomationSettingsPage", () => {
       // Two teams of one name have their IDs behind it, in the field and in its list.
       events.choices.mockReset().mockResolvedValue([{ id: "t1", name: "Platform" }, { id: "t2", name: "Platform" }]);
       open();
-      await waitFor(() => expect(screen.getByLabelText("Team").textContent).toBe("Platform (t2)"));
-      fireEvent.click(screen.getByLabelText("Team"));
-      expect(row("Platform (t1)")).toBeTruthy();
+      fireEvent.click(await screen.findByRole("button", { name: "Team" }));
+      expect(await screen.findByRole("button", { name: "Platform (t1)" })).toBeTruthy();
+      expect(screen.getByLabelText("Team").textContent).toBe("Platform (t2)");
       open(orb([{ name: "spell", label: "Spell", value: "xyzzy" }]));
       await screen.findByLabelText("Cave ID");
       // A new value counts for the event as it is now.

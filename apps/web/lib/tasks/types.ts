@@ -167,7 +167,7 @@ export interface Task {
   cover?: { attachmentId: Id<"taskAttachments">; url: string | null };
   rank: string;
   parentId: string | null; // Reference to parent task (null = top-level)
-  createdBy?: string;
+  createdBy?: Id<"users">;
   createdByName?: string | null;
   /** Set when an agent created it for `createdBy` (docs/specs/agent-attribution.md). */
   createdAttribution?: Attribution;

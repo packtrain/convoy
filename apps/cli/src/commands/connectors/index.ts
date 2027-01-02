@@ -5,7 +5,7 @@ import { threadAttributionArgs } from "../../lib/constants.js";
 import { runOneShotCommand } from "../../lib/one-shot-command.js";
 import { resolveOrganizationId } from "../../lib/organization-resolution.js";
 import { resolveProjectFromCommand } from "../../lib/project-resolution.js";
-import { describeEvent, findEvent, findEvents, flagName, readEvents } from "../automations/events.js";
+import { describeEvent, findEvent, findEvents, flagName, listValues, readEvents } from "../automations/events.js";
 
 function command(name: string, description: string) {
   return addGlobalOptions(
@@ -91,16 +91,23 @@ const tools = command("tools", "Search a connection's tools that are on, or read
 const events = command("events", "List what can start an automation, by connection, or one event with its settings and fields, for automations create --on <connection>:<event>")
   .option("--connection <connection>", "One connection, by ID, name or service")
   .option("--event <event>", "One event, to print its settings, the values they can have, and the fields that --where can test")
+  .option("--values <setting>", "With --event: print what one setting can be, such as the boards, as IDs with names")
+  .option("--set <setting=value>", "With --values: a setting that it depends on, repeatable, e.g. board=Roadmap for the lists of that board", (value: string, previous: string[] = []) => [...previous, value])
   .option("--query <words>", "Words to look for in the names")
   .action(async (options, cmd: Command) => {
     if (options.event && !options.connection) cmd.error("error: --event needs --connection");
+    if (options.values && !options.event) cmd.error("error: --values needs --event");
+    if (options.set && !options.values) cmd.error("error: --set needs --values");
     await runOneShotCommand(cmd, async ({ client, config }) => {
       const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);
       const all = await readEvents(client, projectId);
       const found = options.connection ? [findEvents(all, options.connection)] : all;
       if (options.event) {
         const [{ connectionId, name, outsiders, events: own }] = found;
-        return console.log(JSON.stringify({ connectionId, connection: name, outsideText: outsiders, ...(await describeEvent(client, projectId, connectionId, findEvent({ name, events: own ?? [] }, options.event))) }, null, 2));
+        const event = findEvent({ name, events: own ?? [] }, options.event);
+        const target = { projectId, connectionId };
+        if (options.values) return console.log(JSON.stringify(await listValues(client, target, event, options.values, options.set ?? []), null, 2));
+        return console.log(JSON.stringify({ connectionId, connection: name, outsideText: outsiders, ...(await describeEvent(client, target, event)) }, null, 2));
       }
       const shown = found.map(({ connectionId, name, service, outsiders, events: own }) => ({
         connectionId, connection: name, service, outsideText: outsiders,

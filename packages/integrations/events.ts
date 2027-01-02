@@ -1,3 +1,4 @@
+import type { SettingList } from "./event-choices.ts";
 import { eventExtras, type EventChoice } from "./event-extras.ts";
 import { fields, optional, text, type Fields } from "./gateway.ts";
 
@@ -10,12 +11,18 @@ export type EventSetting = {
   description: string;
   required: boolean;
   kind: "text" | "number" | "integer" | "boolean" | "choice";
+  /** It takes several of them. */
+  many?: true;
   /** For `choice`. */
   options: string[];
   /** What applies when it's left out, as text. */
   default: string | null;
   /** Its values can be read from the service. */
   listed: boolean;
+  /** Its values can probably be read too, with a tool found by its name. Otherwise its ID is typed. */
+  listTool?: SettingList;
+  /** The service takes a link for its ID too, as one of its examples says. */
+  takesLink?: true;
 };
 
 /**
@@ -62,7 +69,9 @@ export const readsOutsiders = (service: string) => !extrasOf(service).inTeam;
 function toEventName(name: string, service: string) {
   const kept = new Set(service.split(/\s+/));
   const words = name.trim().replace(/\s*trigger$/i, "").split(/\s+/);
-  return words.map((word, index) => (index === 0 || /[A-Z0-9].*[A-Z]/.test(word) || kept.has(word) ? word : word.toLowerCase())).join(" ");
+  // "No-Show" has two capitals, and is no abbreviation.
+  const isAbbreviation = (word: string) => /[A-Z0-9].*[A-Z]/.test(word) && !/^[A-Z][a-z]+(-[A-Z][a-z]+)+$/.test(word);
+  return words.map((word, index) => (index === 0 || isAbbreviation(word) || kept.has(word) ? word : word.toLowerCase())).join(" ");
 }
 
 /** "Board Id" becomes "Board ID". */
@@ -74,13 +83,17 @@ const toHelp = (description: string) => description.split(/(?<=[.!?])\s+/).filte
 const kinds: Record<string, EventSetting["kind"]> = { string: "text", number: "number", integer: "integer", boolean: "boolean" };
 
 /** Null for one that the form can't show. */
-function toSetting(service: string, name: string, schema: Fields, required: boolean): EventSetting | null {
+function toSetting(service: string, name: string, given: Fields, required: boolean): EventSetting | null {
+  const isMany = given.type === "array";
+  const schema = isMany ? inner(given.items) : given;
   const options = Array.isArray(schema.enum) ? schema.enum.filter((item) => typeof item === "string") : [];
   const kind = options.length > 0 ? "choice" : own(kinds, String(schema.type));
-  if (!kind) return null;
+  if (!kind || (isMany && kind !== "choice" && kind !== "text")) return null;
   const choice = eventChoice(service, name);
-  const preset = ["string", "number", "boolean"].includes(typeof schema.default) ? String(schema.default) : null;
-  return { name, label: choice?.label ?? toLabel(optional(schema.title) || name), description: toHelp(optional(schema.description) ?? ""), required, kind, options, default: preset || null, listed: choice !== null };
+  const preset = Array.isArray(given.default) ? given.default.join(", ") : ["string", "number", "boolean"].includes(typeof given.default) ? String(given.default) : null;
+  // Nobody who picks a board calls it a board ID.
+  const label = toLabel(optional(given.title) || name);
+  return { name, label: choice?.label ?? (isIdName(name) ? label.replace(/ (ID|GID|URI)$/i, "") : label), description: toHelp(optional(given.description) ?? ""), required, kind, ...(isMany && { many: true as const }), options, default: preset || null, listed: choice !== null, ...(Array.isArray(given.examples) && given.examples.some(isLink) && { takesLink: true as const }) };
 }
 
 const secret = /((api|developer|access|private)_?key|secret|password|token)/i;
@@ -97,7 +110,7 @@ export function toCatalogEvent(row: Fields, service: { slug: string; name: strin
   for (const [name, value] of Object.entries(fields(config.properties ?? {}))) {
     const schema = fields(value);
     if (schema.deprecated === true) continue;
-    if (schema.type === "string" && secret.test(name)) return null;
+    if ([schema, inner(schema.items)].some(({ type }) => type === "string") && secret.test(name)) return null;
     const setting = toSetting(service.slug, name, schema, required.includes(name));
     if (setting) settings.push(setting);
     else if (required.includes(name)) return null;
@@ -124,12 +137,24 @@ function toSample(value: unknown): unknown {
 }
 
 /** "teamIDs" is "team ids". */
-const keyWords = (key: string) => key.replace(/([A-Z]{2,})s(?![a-z])/g, "$1S").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-const joined = (key: string) => keyWords(key).join("_");
+export const keyWords = (key: string) => key.replace(/([A-Z]{2,})s(?![a-z])/g, "$1S").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+export const joined = (key: string) => keyWords(key).join("_");
+export const idWords = new Set(["id", "gid", "uri"]);
+/** What an ID is of. `idBoard` and `board_id` are both of a board. */
+export const nounOf = (name: string) => keyWords(name).filter((word) => !idWords.has(word));
+/** Whether a setting takes an ID, by its name. */
+export const isIdName = (name: string) => keyWords(name).some((word) => idWords.has(word)) && nounOf(name).length > 0;
+const isLink = (value: unknown) => /^https?:\/\//i.test(String(value).trim());
+/** Says that a link isn't an ID: saved as one, the event would never come. Null for any other text, and where the service takes links too. */
+export const linkProblem = ({ name, label, takesLink }: Pick<EventSetting, "name" | "label" | "takesLink">, text: string) =>
+  isLink(text) && isIdName(name) && !takesLink && !keyWords(name).includes("uri") ? `${label} needs its ID, not a link` : null;
+
 /** What services call the name of something, the best one first. */
 const nameKeys = ["name", "title", "display_name", "full_name", "subject", "summary"];
 /** The key of an item's name: the first that is a plain value, in its schema or in its data. */
-const nameOf = (item: Fields, isPlain: (value: unknown) => boolean) => nameKeys.flatMap((name) => Object.keys(item).filter((key) => joined(key) === name)).find((key) => isPlain(item[key]));
+export const nameOf = (item: Fields, isPlain: (value: unknown) => boolean) => nameKeys.flatMap((name) => Object.keys(item).filter((key) => joined(key) === name)).find((key) => isPlain(item[key]));
+/** A text or a number as text. */
+export const plainText = (value: unknown) => (isPlainData(value) ? String(value).trim() : null);
 const isPlainData = (value: unknown) => typeof value === "number" || (typeof value === "string" && value.trim() !== "");
 const isPlainSchema = (value: unknown) => ["string", "integer", "number"].includes(String(typeOf(toSchema(value))));
 /** The last word of a long text's key. Any other text is short. */
@@ -144,10 +169,10 @@ const wordKinds = new Map<string, "id" | "link" | "time" | null>([
 const ids = new Set(["id", "ids", "uuid", "guid", "gid", "sid", "uid"]);
 const formats: Record<string, "id" | "link" | "time"> = { "date-time": "time", date: "time", time: "time", uri: "link", url: "link", uuid: "id" };
 
-const typeOf = ({ type }: Fields) => (Array.isArray(type) ? type.find((item) => item !== "null") : type);
-const inner = (value: unknown): Fields => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Fields) : {});
+export const typeOf = ({ type }: Fields) => (Array.isArray(type) ? type.find((item) => item !== "null") : type);
+export const inner = (value: unknown): Fields => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Fields) : {});
 /** `anyOf: [{ type: "string" }, { type: "null" }]` is a text that can be missing. */
-function toSchema(value: unknown): Fields {
+export function toSchema(value: unknown): Fields {
   const schema = inner(value);
   const [either, ...others] = [schema.anyOf, schema.oneOf].flatMap((item) => (Array.isArray(item) ? item : [])).map(inner).filter(({ type }) => type !== "null");
   return either && others.length === 0 ? { ...schema, ...either } : schema;
@@ -249,8 +274,10 @@ type Reviver = (key: string, value: unknown, context: { source: string }) => unk
 /** `JSON.parse`, but a number that JavaScript would round is what `keep` makes of its digits. */
 const parse = (json: string, keep: (digits: string) => unknown): unknown =>
   JSON.parse(json, ((_, value, { source }) => (typeof value === "number" && exactNumber(source) === null ? keep(source) : value)) as Reviver as (key: string, value: unknown) => unknown);
-/** An event's data to read. A number with too many digits is a text. */
-export const readData = (json: string): Fields => fields(parse(json, (digits) => digits));
+/** Any JSON to read. A number with too many digits is a text. */
+export const readExact = (json: string) => parse(json, (digits) => digits);
+/** An event's data to read, by `readExact`. */
+export const readData = (json: string): Fields => fields(readExact(json));
 /** An event's data to write again with `JSON.stringify`, which gives each number the digits it had. */
 export const rawData = (json: string): Fields => fields(parse(json, (JSON as typeof JSON & { rawJSON(digits: string): unknown }).rawJSON));
 
@@ -270,15 +297,31 @@ export function fieldValues(data: Fields, path: string, kind?: EventField["kind"
   return toText(value).length > 0 ? toText(value) : null;
 }
 
-export type EventSettings = Record<string, string | number | boolean>;
+export type EventSettings = Record<string, string | number | boolean | string[]>;
 
 /** The settings as Composio takes them, in one order. `problem` names the first that doesn't fit. */
 export function checkSettings(event: Pick<CatalogEvent, "settings">, given: Record<string, unknown>): { settings: EventSettings } | { problem: string } {
   const settings: EventSettings = {};
   const unknown = Object.keys(given).find((name) => !event.settings.some((setting) => setting.name === name));
   if (unknown !== undefined) return { problem: `This event has no setting "${unknown}"` };
-  for (const { name, label, kind, options, required } of [...event.settings].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+  for (const setting of [...event.settings].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    const { name, label, kind, many, options, required } = setting;
+    if (many) {
+      // A text has them with commas, as the CLI takes them.
+      const values: unknown = typeof given[name] === "string" ? given[name].split(",") : (given[name] ?? []);
+      if (!Array.isArray(values) || values.some((value) => typeof value !== "string")) return { problem: `${label} has to be a list of texts` };
+      // In one order, so automations that pick the same ones share the event.
+      const picked = [...new Set((values as string[]).map((value) => value.trim()).filter(Boolean))].sort();
+      if (picked.length === 0 && required) return { problem: `${label} is required` };
+      if (picked.join().length > 500) return { problem: `${label} has to have at most 500 characters in all` };
+      if (kind === "choice" && picked.some((value) => !options.includes(value))) return { problem: `${label} has to be some of: ${options.join(", ")}` };
+      if (picked.length > 0) settings[name] = picked;
+      continue;
+    }
     const value = typeof given[name] === "string" ? given[name].trim() : given[name];
+    const problem = linkProblem(setting, String(value));
+    if (problem) return { problem };
+    if (typeof value === "object") return { problem: `${label} has to be one value` };
     if (value === undefined || value === "") {
       if (required) return { problem: `${label} is required` };
       continue;
@@ -287,7 +330,7 @@ export function checkSettings(event: Pick<CatalogEvent, "settings">, given: Reco
       if (typeof value !== "boolean" && value !== "true" && value !== "false") return { problem: `${label} has to be true or false` };
       settings[name] = value === true || value === "true";
     } else if (kind === "number" || kind === "integer") {
-      const number = Number(value);
+      const number = Number(exactNumber(String(value)) ?? NaN);
       if (!Number.isFinite(number) || (kind === "integer" && !Number.isSafeInteger(number))) return { problem: `${label} has to be a ${kind === "integer" ? "whole " : ""}number` };
       settings[name] = number;
     } else {

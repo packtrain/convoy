@@ -36,6 +36,7 @@ import { useTimelineViewState } from "./use-timeline-view-state";
 export function TaskTimeline({
   task,
   threadContext,
+  projectRoute,
   composerMode,
   onComposerModeChange,
   threadFocusRequestKey,
@@ -44,6 +45,8 @@ export function TaskTimeline({
   task: Task;
   /** Absent outside a project route: no thread source, no thread composer. */
   threadContext?: TimelineThreadContext;
+  /** For links that a viewer may follow too. */
+  projectRoute?: TimelineThreadContext;
   composerMode: TimelineComposerMode;
   onComposerModeChange: (mode: TimelineComposerMode) => void;
   threadFocusRequestKey: number;
@@ -179,6 +182,7 @@ export function TaskTimeline({
             <TimelineBlockRow
               key={block.key}
               block={block}
+              projectRoute={projectRoute}
               threadContext={threadContext}
               onUpdateComment={updateComment}
               onDeleteComment={deleteComment}

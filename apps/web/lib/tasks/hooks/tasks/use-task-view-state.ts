@@ -27,7 +27,7 @@ interface TaskRecord {
   cover?: Task["cover"];
   rank: Task["rank"];
   parentId?: string | null;
-  createdBy?: string;
+  createdBy?: Task["createdBy"];
   createdByName?: string | null;
   createdAttribution?: Task["createdAttribution"];
   createdAt: number;
@@ -73,7 +73,7 @@ export function useMappedTasks<TTaskRecord extends TaskRecord>(
       cover: task.cover,
       rank: task.rank,
       parentId: task.parentId ? String(task.parentId) : null,
-      createdBy: task.createdBy ? String(task.createdBy) : undefined,
+      createdBy: task.createdBy,
       createdByName: task.createdByName ?? null,
       createdAttribution: task.createdAttribution,
       createdAt: task.createdAt,

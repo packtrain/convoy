@@ -16,7 +16,7 @@ import { resetCommandOptions } from "../test-helpers.js";
 import { createAutomationCommand } from "./create.js";
 import { limitAutomationsCommand } from "./limit.js";
 import { runsAutomationCommand } from "./runs.js";
-import { formatCondition, formatProblem, formatRule } from "./formatters.js";
+import { formatCondition, formatProblem, formatRule, printAutomation } from "./formatters.js";
 import { parseWhere } from "./parsers.js";
 import { automationFieldsCommand } from "./fields.js";
 import { deleteAutomationCommand } from "./delete.js";
@@ -172,6 +172,59 @@ describe("automations commands", () => {
         await invoke(createAutomationCommand, { ...flags, on: "Acme: Linear:Issue created", set: [`team=${team}`] });
         expect(mutation.mock.lastCall?.[1].trigger.source).toMatchObject({ connectionId: "conn_1", event: "ISSUE", settings: [{ name: "team_id", value: "t2" }] });
       }
+      // One that the service's own tool lists also goes by name, for the board it is set with, whatever comes first. An ID that isn't listed stays.
+      const trello = { ...source, connectionId: "conn_4", provider: "trello", service: "Trello", event: "MOVED", name: "Card moved", version: "1" };
+      const [board, column] = [setting("board_id", "Board", { listTool: { tool: "BOARDS", inputs: [] } }), setting("list_id", "List", { required: false, listTool: { tool: "LISTS", inputs: [{ name: "idBoard", setting: "board_id" }] } })];
+      connections.push({ connectionId: "conn_4", name: "Acme Trello", provider: "trello", service: "Trello", outsiders: false, takesChosen: true, events: [{ slug: "MOVED", name: "Card moved", description: "", version: "1", timer: false, fields: [], settings: [board, column, setting("calendarId", "Calendar", { required: false })] }] } as never);
+      const listed = vi.fn(async ({ setting: name }: { setting: string }) => (name === "board_id" ? [{ id: "b1", name: "Roadmap" }] : [{ id: "l1", name: "Doing" }]));
+      const answer = action.getMockImplementation()!;
+      action.mockImplementation(async (fn: unknown, args: never) => (is(fn, choices) ? listed(args) : answer(fn)));
+      await invoke(createAutomationCommand, { ...flags, on: "Acme Trello:card-moved", set: ["list=doing", "board=Roadmap"] });
+      expect(mutation.mock.lastCall?.[1].trigger.source.settings.map(({ name, value }: { name: string; value: string }) => [name, value])).toEqual([["board_id", "b1"], ["list_id", "l1"]]);
+      const target = { projectId: "proj_1", connectionId: "conn_4", event: "MOVED" };
+      expect(listed.mock.calls).toEqual([[{ ...target, setting: "board_id", settings: {} }], [{ ...target, setting: "list_id", settings: { board_id: "b1" } }]]);
+      // A link isn't an ID, so nothing is looked up.
+      listed.mockClear();
+      await expect(invoke(createAutomationCommand, { ...flags, on: "Acme Trello:card-moved", set: ["board=https://trello.com/b/TsEwXyZa/plan", "list=Doing"] })).rejects.toThrow("Board needs its ID, not a link");
+      expect(listed).not.toHaveBeenCalled();
+      // Convoy knows whether that is another board, and what has to be chosen again then. An update says what it names.
+      now = { ...now, trigger: { kind: "connection.event", conditions: [], source: { ...trello, settings: [{ name: "board_id", label: "Board", value: "b1" }, { name: "list_id", label: "List", value: "l1" }] } } };
+      listed.mockRejectedValue(new Error("down"));
+      const warn = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      await invoke(updateAutomationCommand, { set: ["board=b2"] }, ["auto_1"]);
+      expect(mutation.mock.lastCall?.[1].trigger.source.settings).toEqual([{ name: "board_id", label: "Board", value: "b2", chosen: true }, { name: "list_id", label: "List", value: "l1" }]);
+      await invoke(updateAutomationCommand, { set: ["list=l1", "board=b2"] }, ["auto_1"]);
+      const chosen = () => mutation.mock.lastCall?.[1].trigger.source.settings.map((item: { chosen?: boolean }) => item.chosen);
+      expect(chosen()).toEqual([true, true]);
+      // So it does when it couldn't read the service's tools. An older Convoy refuses to be told.
+      const row = connections.at(-1)! as { takesChosen?: boolean; events: { settings: object[] }[] };
+      const { settings } = row.events[0];
+      row.events[0].settings = settings.map((item) => ({ ...item, listTool: undefined }));
+      await invoke(updateAutomationCommand, { set: ["list=l1", "board=b2"] }, ["auto_1"]);
+      expect(chosen()).toEqual([true, true]);
+      row.events[0].settings = settings;
+      delete row.takesChosen;
+      await invoke(updateAutomationCommand, { set: ["list=l1", "board=b2"] }, ["auto_1"]);
+      expect(chosen()).toEqual([undefined, undefined]);
+      await invoke(updateAutomationCommand, { set: ["list=", "board=b2"] }, ["auto_1"]);
+      expect(mutation.mock.lastCall?.[1].trigger.source.settings.map(({ name }: { name: string }) => name)).toEqual(["board_id"]);
+      expect(warn).toHaveBeenCalledWith(`Couldn't read what Board can be, so "b2" counts as its ID.`);
+      // A name isn't an ID. Nobody would notice that the event never comes.
+      await expect(invoke(updateAutomationCommand, { set: ["board=Roadmap"] }, ["auto_1"])).rejects.toThrow("Couldn't read what Board can be. Pass its ID, or try again.");
+      // The label was "Calendar ID" before.
+      await invoke(updateAutomationCommand, { set: ["board=b2", "list=", "calendar-id=c1"] }, ["auto_1"]);
+      expect(mutation.mock.lastCall?.[1].trigger.source.settings.map(({ name, value }: { name: string; value: string }) => [name, value])).toEqual([["board_id", "b2"], ["calendarId", "c1"]]);
+      // A setting's own name comes before another one's old label.
+      connections.at(-1)!.events[0].settings.push(setting("calendar", "Calendar ID", { required: false }) as never);
+      await invoke(updateAutomationCommand, { set: ["board=b1", "calendar=c2"] }, ["auto_1"]);
+      expect(mutation.mock.lastCall?.[1].trigger.source.settings.at(-1)).toMatchObject({ name: "calendar", value: "c2" });
+      // Two that are called the same need their own names.
+      connections.at(-1)!.events[0].settings.push(setting("from_list_id", "Column", { required: false }) as never, setting("to_list_id", "Column", { required: false }) as never);
+      await expect(invoke(updateAutomationCommand, { set: ["column=l1"] }, ["auto_1"])).rejects.toThrow('Several settings are named "column": from_list_id, to_list_id. Use one of these.');
+      warn.mockRestore();
+      connections.pop();
+      action.mockImplementation(answer);
+      now = { ...now, trigger: { kind: "connection.event", conditions: [], source } };
       // --set alone changes one setting. An edit that leaves the Trigger alone doesn't send it.
       await invoke(updateAutomationCommand, { set: ["depth=3"] }, ["auto_1"]);
       expect(mutation.mock.lastCall?.[1].trigger.source.settings).toEqual([source.settings[0], { name: "depth", label: "Depth", value: "3" }]);
@@ -225,6 +278,14 @@ describe("automations commands", () => {
       // A trigger of a newer Convoy than this CLI.
       expect(formatRule({ ...now, trigger: { kind: "moon.rose", conditions: [] } } as never)).toBe("When moon.rose, start a thread");
       expect(formatProblem({ ...now, startBlock: "resource" } as never)).toBe("Its connection lost access to what it starts on");
+      // The row is short, and `get` has the reason.
+      const eventError = "This event couldn’t be turned on. Composio says: “Team not found.”";
+      expect(formatProblem({ ...now, eventError } as never)).toBe("Its event couldn't be turned on");
+      const print = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      printAutomation({ ...now, eventError, trigger: { ...now.trigger, source: { ...source, settings: [{ name: "hours", label: "Hours", value: ["dawn", "noon"] }] } } } as never);
+      expect(print.mock.calls.flat().join("\n")).toContain("Set: hours=dawn,noon\n");
+      expect(print.mock.calls.flat().join("\n")).toContain(`Warning: ${eventError}`);
+      print.mockRestore();
       await invoke(updateAutomationCommand, { name: "New" }, ["auto_1"]);
       expect(mutation.mock.lastCall?.[1]).toEqual({ automationId: "auto_1", name: "New", attributionToken: "signed.context" });
       expect(action).not.toHaveBeenCalled();

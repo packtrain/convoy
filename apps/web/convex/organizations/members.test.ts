@@ -47,6 +47,49 @@ describe("organizations.members", () => {
     });
   });
 
+  // Closest: "list", which decides the same thing for a whole organization; this one takes only a person.
+  describe("getProfile", () => {
+    test("returns a person's name, avatar and email to someone in their organization, and to nobody else", async () => {
+      const ctx = createTestContext();
+      const { org, asUser: asOwner } = await ctx.setupOrg();
+      const member = await ctx.user({ avatarUrl: "https://example.com/a.png" });
+      await ctx.orgMember(org._id, member._id, OrgRole.MEMBER);
+      const { asUser: asOutsider } = await ctx.setupOrg();
+      const ask = (viewer: Pick<typeof asOwner, "query">) => viewer.query(api.organizations.members.getProfile, { userId: member._id });
+
+      const profile = { name: member.name, avatarUrl: "https://example.com/a.png", email: member.email };
+      expect(await ask(asOwner)).toEqual(profile);
+      expect(await ask(ctx.asUser(member))).toEqual(profile);
+      expect(await ask(asOutsider)).toBeNull();
+      expect(await ask(ctx.t)).toBeNull();
+    });
+
+    test("a person who left is hidden from the organization, and the organization from them", async () => {
+      const ctx = createTestContext();
+      const { user: owner, org, asUser: asOwner } = await ctx.setupOrg();
+      const member = await ctx.user();
+      await ctx.orgMember(org._id, member._id, OrgRole.MEMBER);
+      await ctx.asUser(member).mutation(api.organizations.members.leave, { organizationId: org._id });
+
+      expect(await asOwner.query(api.organizations.members.getProfile, { userId: member._id })).toBeNull();
+      expect(await ctx.asUser(member).query(api.organizations.members.getProfile, { userId: owner._id })).toBeNull();
+    });
+
+    // Closest: the test above. Here the membership is still stored, as deleting an organization leaves it.
+    test("an organization that was deleted shows nobody's email, and another shared one still does", async () => {
+      const ctx = createTestContext();
+      const { user: owner, org, asUser: asOwner } = await ctx.setupOrg();
+      const { user: member, org: other } = await ctx.setupOrg();
+      await ctx.orgMember(org._id, member._id, OrgRole.MEMBER);
+      await ctx.t.run((run) => run.db.patch("organizations", org._id, { isDeleted: true, deletedAt: Date.now() }));
+      const ask = () => asOwner.query(api.organizations.members.getProfile, { userId: member._id });
+      expect(await ask()).toBeNull();
+
+      await ctx.orgMember(other._id, owner._id, OrgRole.MEMBER);
+      expect((await ask())?.email).toBe(member.email);
+    });
+  });
+
   describe("updateRole", () => {
     test("owner can change member to admin", async () => {
       const ctx = createTestContext();

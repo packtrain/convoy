@@ -10,7 +10,8 @@ import {
   type CatalogTool,
   type SignInPlan,
 } from "./catalog.ts";
-import { delivered, eventChoice, toCatalogEvent, type CatalogEvent, type EventSettings } from "./events.ts";
+import { findList, listsIds, parentsOf, readRows, type SettingList } from "./event-choices.ts";
+import { delivered, eventChoice, exactNumber, inner, isIdName, readExact, toCatalogEvent, toSchema, typeOf, type CatalogEvent, type EventSetting, type EventSettings } from "./events.ts";
 import {
   fields,
   GatewayError,
@@ -35,6 +36,7 @@ import { sentry, type SentryIssue } from "./sentry.ts";
 
 const API = "https://backend.composio.dev/api/v3.1";
 const TIMEOUT_MS = 30_000;
+const longestReason = 300;
 /** For one page of a list. */
 const MAX_ANSWER = 16_000_000;
 /** For what a tool answers. Agents get far less of it. */
@@ -85,13 +87,24 @@ async function readText(response: Response, max: number): Promise<string> {
   }
 }
 
-/** For something Composio may not have. */
+/** Why Composio refused, in one short line. Null when its answer doesn't say. */
+async function whyRefused(response: Response): Promise<string | null> {
+  try {
+    const { message } = fields(fields(JSON.parse(await readText(response, 100_000))).error);
+    const line = text(message).replace(/[\s\p{C}]+/gu, " ").trim();
+    return (line.length > longestReason ? `${line.slice(0, longestReason - 1)}…` : line) || null;
+  } catch {
+    return null;
+  }
+}
+
 /** Composio passes a service's own HTTP status on in some answers. */
 function brokeOff(data: unknown): boolean {
   const status = typeof data === "object" && data !== null && "status_code" in data ? Number(data.status_code) : 0;
   return status === 408 || status >= 500;
 }
 
+/** For something Composio may not have. */
 function orNull(error: unknown) {
   if (error instanceof GatewayError && error.reason === "gone") return null;
   throw error;
@@ -102,7 +115,7 @@ export function composio(key: string, request: typeof fetch = fetch) {
     method: "GET" | "POST" | "DELETE",
     path: string,
     body?: unknown,
-    { missing = "rejected", odd = "rejected", max = MAX_ANSWER }: { missing?: GatewayFailure; odd?: GatewayFailure; max?: number } = {}
+    { missing = "rejected", odd = "rejected", max = MAX_ANSWER, read = JSON.parse }: { missing?: GatewayFailure; odd?: GatewayFailure; max?: number; read?: (json: string) => unknown } = {}
   ): Promise<Fields> {
     let response: Response;
     let answer: unknown;
@@ -114,7 +127,7 @@ export function composio(key: string, request: typeof fetch = fetch) {
         redirect: "error",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-      answer = response.ok ? JSON.parse(await readText(response, max)) : null;
+      answer = response.ok ? read(await readText(response, max)) : null;
     } catch (error) {
       if (error instanceof GatewayError) throw error;
       throw new GatewayError("uncertain", "The gateway did not answer");
@@ -123,11 +136,11 @@ export function composio(key: string, request: typeof fetch = fetch) {
       if (typeof answer !== "object" || answer === null || Array.isArray(answer)) throw new GatewayError(odd, "Unexpected gateway response");
       return fields(answer);
     }
-    if (response.status === 404) throw new GatewayError(missing, "The gateway doesn't have this");
+    if (response.status === 404) throw new GatewayError(missing, "The gateway doesn't have this", { said: await whyRefused(response) });
     if (response.status === 401) throw new GatewayError("credential", "The gateway rejected the API key");
     if (response.status === 408 || response.status >= 500)
       throw new GatewayError("uncertain", "The gateway failed while handling the request");
-    throw new GatewayError("rejected", `The gateway refused the request (${response.status})`);
+    throw new GatewayError("rejected", `The gateway refused the request (${response.status})`, { said: await whyRefused(response), isBusy: response.status === 429 });
   }
 
   async function authConfig({ toolkit, scopes }: SignIn): Promise<string> {
@@ -151,7 +164,7 @@ export function composio(key: string, request: typeof fetch = fetch) {
     return text(fields(created.auth_config).id);
   }
 
-  function tool({ version }: { version: string }, { accountId, userId }: GatewayBinding): GatewayTool {
+  function tool({ version }: { version: string }, { accountId, userId }: GatewayBinding, { max = MAX_RESULT, read }: { max?: number; read?: (json: string) => unknown } = {}): GatewayTool {
     return async (slug, input) => {
       const body = {
         ...(accountId === undefined ? {} : { connected_account_id: accountId }),
@@ -159,7 +172,7 @@ export function composio(key: string, request: typeof fetch = fetch) {
         version,
         arguments: input,
       };
-      const result = await call("POST", `/tools/execute/${encodeURIComponent(slug)}`, body, { max: MAX_RESULT, odd: "uncertain" });
+      const result = await call("POST", `/tools/execute/${encodeURIComponent(slug)}`, body, { max, read, odd: "uncertain" });
       if (result.successful === true) return { data: result.data };
       if (result.successful === false) return { error: result.error, unclear: brokeOff(result.data) };
       throw new GatewayError("uncertain", "The gateway didn't say if the tool ran");
@@ -325,10 +338,58 @@ export function composio(key: string, request: typeof fetch = fetch) {
       await call("DELETE", `/connected_accounts/${encodeURIComponent(accountId)}?revoke_on_delete=true`);
     },
 
-    /** What can happen in a service and Convoy can offer. Composio describes them with the newest version. */
-    async events(service: Pick<CatalogService, "slug" | "name">): Promise<CatalogEvent[]> {
-      const found = await pages("/triggers_types", { toolkit_slugs: service.slug, limit: "200" }, (row) => toCatalogEvent(row, service));
-      return found.filter((event) => event !== null);
+    /**
+     * What can happen in a service and Convoy can offer. Composio describes them with the newest version. The service's tools are read only for settings that
+     * take an ID. `isWhole` is false when that failed, which only leaves such an ID to be typed.
+     */
+    async events(service: Pick<CatalogService, "slug" | "name">): Promise<{ events: CatalogEvent[]; isWhole: boolean }> {
+      const events = (await pages("/triggers_types", { toolkit_slugs: service.slug, limit: "200" }, (row) => toCatalogEvent(row, service))).filter((event) => event !== null);
+      const isOpen = ({ name, kind, many, listed }: EventSetting) => !listed && !many && isIdName(name) && ["text", "number", "integer"].includes(kind);
+      if (!events.some(({ settings }) => settings.some(isOpen))) return { events, isWhole: true };
+      const tools = await pages("/tools", { toolkit_slug: service.slug, limit: "200" }, (row) => ({ ...toCatalogTool(row), listsIds: listsIds(row.output_parameters) })).catch((error: unknown) => {
+        if (error instanceof GatewayError && error.reason !== "credential") return null;
+        throw error;
+      });
+      if (!tools) return { events, isWhole: false };
+      const withTools = (settings: EventSetting[]) => {
+        const found = new Map(settings.filter(isOpen).map((setting) => [setting.name, findList(service.slug, setting, settings, tools)]));
+        const parents = (name: string) => parentsOf(found.get(name));
+        return settings.map((setting) => {
+          const listTool = found.get(setting.name);
+          // One step of choosing first is clear. Two that wait for each other could never be filled in.
+          return listTool && !parents(setting.name).some((parent) => parents(parent).length > 0) ? { ...setting, listTool } : setting;
+        });
+      };
+      return { events: events.map((event) => ({ ...event, settings: withTools(event.settings) })), isWhole: true };
+    },
+
+    /** What a setting can be, read with the tool that `findList` found. Null when the event's `settings` lack one that the tool needs. */
+    async listWith(service: string, { tool: slug, inputs }: SettingList, binding: GatewayBinding, setting: string, settings: EventSettings): Promise<Resource[] | null> {
+      const values = inputs.map(({ name, value, setting: parent }) => ({ name, parent, value: parent === undefined ? value : settings[parent] }));
+      if (values.some(({ value }) => value === undefined || String(value).trim() === "")) return null;
+      const { version, input: schema } = await this.runnable(slug, (await current(service)).version);
+      const refused = () => new GatewayError("rejected", "The service refused to list the values");
+      // One service takes a board's ID as a number here and as a text there.
+      const isNumber = (name: string) => ["integer", "number"].includes(String(typeOf(toSchema(inner(schema.properties)[name]))));
+      const toInput = (items: typeof values) => Object.fromEntries(items.map(({ name, value }) => {
+        const number = isNumber(name) ? exactNumber(String(value)) : undefined;
+        if (number === null) throw refused();
+        return [name, number === undefined ? String(value) : Number(number)];
+      }));
+      // Services send much more about each board than its name, and only that is kept.
+      const ask = async (items: typeof values) => {
+        const answer = await tool({ version }, binding, { max: MAX_ANSWER, read: readExact })(slug, toInput(items));
+        if ("error" in answer) throw refused();
+        return readRows(typeof answer.data === "string" ? readExact(answer.data) : answer.data, setting);
+      };
+      // The size of a page is a guess where the tool doesn't say how large it can be.
+      const isGuess = ({ name, parent, value }: (typeof values)[number]) => parent === undefined && typeof value === "number" && !toSchema(inner(schema.properties)[name]).maximum;
+      const rows = await ask(values).catch((error: unknown) => {
+        if (values.some(isGuess) && error instanceof GatewayError && error.reason === "rejected" && !error.isBusy) return ask(values.filter((item) => !isGuess(item)));
+        throw error;
+      });
+      if (!rows) throw refused();
+      return rows;
     },
 
     /** The values a setting can have, or with the event's `settings` a field of its data. Null when nothing says how to read them (`event-extras.ts`). */
@@ -352,19 +413,22 @@ export function composio(key: string, request: typeof fetch = fetch) {
       return text((existing ?? (await call("POST", "/webhook_subscriptions", { webhook_url: url, version: "V3", enabled_events: [delivered] }))).secret);
     },
 
-    /** Asks for an event's deliveries. The same event with the same settings stays one, whatever its state was. An answer without its ID leaves open whether it is on. Null when Composio doesn't have the connection or the event, so nothing is. */
-    async turnOn({ slug, version, service }: Pick<CatalogEvent, "slug" | "version"> & { service: string }, { accountId, userId }: GatewayBinding, settings: EventSettings, url: string): Promise<string | null> {
+    /** Asks for an event's deliveries. The same event with the same settings stays one, whatever its state was. An answer without its ID leaves open whether it is on. Without `triggerId` Composio doesn't have the connection or the event, so nothing is, and `said` is its reason. */
+    async turnOn({ slug, version, service }: Pick<CatalogEvent, "slug" | "version"> & { service: string }, { accountId, userId }: GatewayBinding, settings: EventSettings, url: string): Promise<{ triggerId: string } | { said: string | null }> {
       const answer = await call("POST", `/trigger_instances/${encodeURIComponent(slug)}/upsert`, {
         connected_account_id: accountId,
         user_id: userId,
         trigger_config: settings,
         egress_url: url,
         toolkit_versions: { [service]: version },
-      }, { odd: "uncertain", missing: "gone" }).catch(orNull);
-      if (!answer) return null;
+      }, { odd: "uncertain", missing: "gone" }).catch((error: unknown) => {
+        if (error instanceof GatewayError && error.reason === "gone") return error;
+        throw error;
+      });
+      if (answer instanceof GatewayError) return { said: answer.said };
       const triggerId = optional(answer.trigger_id);
       if (!triggerId) throw new GatewayError("uncertain", "The gateway didn't say which event is on");
-      return triggerId;
+      return { triggerId };
     },
 
     /** False when Composio didn't have it anymore. */

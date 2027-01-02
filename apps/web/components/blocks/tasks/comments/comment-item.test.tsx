@@ -2,11 +2,14 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, test, expect, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { Comment } from "@/lib/tasks/types";
 import { format } from "date-fns";
 import { CommentItem } from "./comment-item";
+
+const askProfile = vi.hoisted(() => vi.fn());
+vi.mock("convex/react", () => ({ useConvex: () => ({ query: askProfile }) }));
 
 function commentId(value: string): Id<"taskComments"> {
   return value as Id<"taskComments">;
@@ -146,6 +149,57 @@ describe("CommentItem", () => {
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(document.activeElement).toBe(name);
+  });
+
+  // Closest: the card tests above. Theirs is an agent's card, which reads nothing.
+  test("a member's name opens a card with their email, read once when it first opens", async () => {
+    let answer!: (profile: { name: string; avatarUrl?: string; email: string } | null) => void;
+    askProfile.mockReset().mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    const item = (comment: Comment) => <CommentItem comment={comment} onUpdate={vi.fn()} onDelete={vi.fn()} />;
+    const { rerender } = render(item(baseComment));
+    expect(askProfile).not.toHaveBeenCalled();
+
+    // The name is there at once; only the email waits.
+    fireEvent.pointerEnter(screen.getByRole("button", { name: "Test User" }), { pointerType: "mouse" });
+    let card = await screen.findByRole("dialog", { name: "Test User" });
+    expect(within(card).getByText("Test User")).toBeTruthy();
+    expect(card.querySelector('[data-slot="skeleton"]')).toBeTruthy();
+    await act(async () => answer({ name: "Test User", email: "test@example.com" }));
+    expect(within(card).getByText("test@example.com")).toBeTruthy();
+    expect(card.querySelector('[data-slot="skeleton"]')).toBeNull();
+    fireEvent.pointerLeave(screen.getByText("Test User", { selector: "button" }), { pointerType: "mouse" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Test User" }));
+    card = await screen.findByRole("dialog");
+    expect(within(card).getByText("test@example.com")).toBeTruthy();
+    expect(askProfile.mock.calls.map(([, args]) => args)).toEqual([{ userId: "user_1" }]);
+
+    // Another person in the same place never shows this one's email. Without the right to see theirs, no email.
+    rerender(item({ ...baseComment, authorId: userId("user_2"), authorName: "Sam" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sam" }));
+    card = await screen.findByRole("dialog", { name: "Sam" });
+    expect(within(card).queryByText("test@example.com")).toBeNull();
+    await act(async () => answer(null));
+    expect(card.querySelector('[data-slot="skeleton"]')).toBeNull();
+    expect(card.textContent).not.toContain("@");
+
+    // A failed read is asked again the next time. The name of a comment that is gone asks for nothing.
+    askProfile.mockReset().mockRejectedValueOnce(new Error("down")).mockResolvedValue({ name: "Kim", email: "kim@example.com" });
+    rerender(item({ ...baseComment, authorId: userId("user_3"), authorName: "Kim" }));
+    const kim = screen.getByRole("button", { name: "Kim" });
+    await act(async () => fireEvent.click(kim));
+    expect((await screen.findByRole("dialog", { name: "Kim" })).textContent).not.toContain("@");
+    fireEvent.click(kim);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await act(async () => fireEvent.click(kim));
+    expect(await screen.findByText("kim@example.com")).toBeTruthy();
+    rerender(item({ ...baseComment, authorId: userId("user_4"), authorName: "Lee" }));
+    askProfile.mockClear();
+    fireEvent.pointerEnter(screen.getByRole("button", { name: "Lee" }), { pointerType: "mouse" });
+    cleanup();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(askProfile).not.toHaveBeenCalled();
   });
 
   test("the thread link shows only to the member whose agent wrote it, in the thread's own project", async () => {

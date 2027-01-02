@@ -54,7 +54,7 @@ export function CommentItem({ comment, onUpdate, onDelete, projectRoute }: Comme
   const [isOverflowing, setIsOverflowing] = useState(false);
   const commentBodyRef = useRef<HTMLDivElement>(null);
 
-  const author = { attribution: comment.attribution, memberName: comment.authorName, memberAvatarUrl: comment.authorAvatarUrl };
+  const author = { attribution: comment.attribution, memberId: comment.authorId, memberName: comment.authorName, memberAvatarUrl: comment.authorAvatarUrl };
   const timeAgo = formatRelativeTime(comment.createdAt);
 
   const updateOverflowState = useCallback(() => {

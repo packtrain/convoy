@@ -641,6 +641,8 @@ under **Integrations**, after **Do**. Only an automation that starts a thread an
   (`requirePerson`). An agent acts with its user's access and could otherwise allow itself.
 - **What the admin saw.** `automationTools.get` gives a `review`, made of the number of the automation's rule and the rows on its list.
   Saving sends it back, and the server refuses another one. So an edit by someone else while the page is open allows nothing.
+  The admin's own clicks change it too. `confirmTools` returns the new one, so an edit after Allow still saves, and Save waits for that answer. After a save that worked the page takes no more input until the
+  list of automations is there, because a second save would say what the page showed before the first.
 - **A tool that can delete or overwrite** has a red badge in the dialog. The row stores that the admin knew. A tool that becomes
   destructive later is no longer covered. The next call takes it off the list and asks.
 - **Who writes in those threads.** The member the automation runs as can write in them like in any thread of theirs, and the agent can then use
@@ -1284,17 +1286,19 @@ own fields:
 |---|---|
 | `requires_webhook_endpoint_setup` | The user would have to set up a webhook at the service by hand. That is all of Gmail's and Notion's events, and Slack's for messages and reactions |
 | "Deprecated" in the description | Composio is about to remove it |
-| A text setting whose name contains secret, password, token, or key after api, developer, access or private | Convoy doesn't store a service's secret in an automation |
+| A setting for a text, or for several, whose name contains secret, password, token, or key after api, developer, access or private | Convoy doesn't store a service's secret in an automation |
 | Everything on a connection without a sign-in | A delivery says which sign-in it is for, and there is none |
-| A required setting that is a list or an object | The form has no field for it. An optional one is left out of the form, and so is a deprecated one |
+| A required setting that is an object, or a list of objects | The form has no field for it. An optional one is left out of the form, and so is a deprecated one |
 
-On 31 December 2026 that left 383 events in 35 services. A connection without any of them doesn't show in the picker. A connection that
+On 1 January 2027 that left 383 events in 36 services. A connection without any of them doesn't show in the picker. A connection that
 [is limited to one team or project](#the-reads) has only the events with a setting for that resource, and only its own can be chosen.
 
-- **Names.** "Issue Created Trigger" becomes "Issue created". The service's own name and abbreviations keep their capitals. Setting labels work the same way.
+- **Names.** "Issue Created Trigger" becomes "Issue created". The service's own name and abbreviations keep their capitals. Setting labels work the same way, and one that takes an ID is called "Board", not "Board ID".
+- **Several values.** A setting that is a list of texts or of fixed options has `many`, such as Fathom's "Triggered for" and Asana's "Fields". Its value is a list of at most 500 characters in all, in alphabetical order, so automations that pick the same ones share the event.
+  The form has the picker that conditions have. The CLI takes them with commas. Zendesk's catalog doesn't say which events it takes, so those are typed.
 - **Help texts** lose the sentences that name Composio's tools, because those are written for agents.
 - **Stored** per gateway account and service in `gatewayEvents`, and read again after a day, when someone opens the picker. If that fails, the old list stays.
-- **Values of a setting,** such as Linear's teams, come from one free read of the service and are stored in `connectorEventChoices`. Whoever can create an
+- **Values of a setting,** such as Linear's teams, [come from the service](#the-values-of-a-setting) and are stored in `connectorEventChoices`. Whoever can create an
   automation can see those names. The card shows the stored name, so an agent can't make one up. For a whole account a value that isn't among them is
   allowed, and shows as its ID. When two have the same name, the ID follows the name, also in the picker (`choiceName`). A value with a dot or a quote in it shows in quotes, so it can't pass for two.
   Access is checked before the read and again before its answer goes back, and a connection limited to one team
@@ -1302,6 +1306,52 @@ On 31 December 2026 that left 383 events in 35 services. A connection without an
 - **What the catalog lost.** A saved value that the catalog doesn't offer anymore stays in its field until another is picked. A setting that's gone shows read-only,
   and is dropped with the first new value, in the form and with the CLI's `--set`.
 - **Fields.** Each event also has the fields that [conditions can test](automations.md#the-fields-of-an-event).
+
+### The values of a setting
+
+201 of the 383 events need an ID, such as a board's. `findList` (`packages/integrations/event-choices.ts`) finds the service's own tool that lists them, so nobody has to look one up (OS-3476).
+It goes by names: `board_id` is what "get boards" answers. A tool counts when
+
+- it only reads, by Composio's own mark, and is neither deprecated nor paid,
+- its name has the setting's noun in the plural and at most one word before it that says something else. A word after it makes it about that: "users settings" are no users, and "groups members" are members,
+- its answer can have a list of things with IDs, by its schema,
+- each input it requires is another required setting of the event, or "me" where the tool's description offers that. A list is then picked after its board.
+
+With several, the one that uses more of the event's settings wins, so a card's list comes from its board and not from the whole account. Then comes the closest name. Without one, the setting takes a typed ID, as before.
+
+On 1 January 2027 this found a list for every required ID of 173 events, with one entry in the extras. The other 28 have none, mostly because no tool lists the thing without another ID that the event doesn't have.
+`setting-lists.json` in the package has each of these settings with the tools around it and the right answer, and a test compares them. We checked the rule on the real tool list, but the answers only on made-up ones.
+
+- **Stored** as `listTool` on the setting in `gatewayEvents`: the tool and its inputs. It's optional, and a list of events from before has it once it's read again. Until then, or while the service's tools can't be read, a new board keeps the list of the board before, because nothing says that they belong together. Services whose events take an ID then also need their tools read, which is free. When only that fails, the new events keep the tools known from before, where the setting still works the same, or are offered without lists. Both are read again after 5 minutes (`isWhole`), as is what was stored before Convoy knew the tools. A read without tools never replaces a complete one from the same day. The log says when a setting gets another tool than the day before.
+- **Read** when someone opens the field, in one call with that connection, for the first page of at most 250. Composio counts it as a tool call, like a thread's. There is no call for a field that nobody opens. A page size is a guess where the tool doesn't say how large it can be, so a refusal is then followed by one call without it.
+- **The names** are in `connectorEventChoices`, for the lists of a board under a key with the board's ID (`choicesKey`). So each board's lists stay apart, and the automation's page shows names without a call.
+- **Who sees them:** everyone who can create an automation in the project, for a connection to a whole account. This also holds when an admin turned the tool off: that is about what agents may call, and a list shows only names. A connection limited to one team or project never lists more than that.
+- **Rows** come from the list under the setting's noun, such as `groups` for a group before `userGroups`, however deep each one is, or else from the only list whose things have IDs (`readRows`). When neither is clear, or the list under the noun has no IDs, the read counts as failed, because a real name of the wrong thing is worse than none. At most 250 rows are kept, each once. What the service marks as closed, archived or deleted is left out. A row's name is its own: `name`, `title` and the like, then `group_name` for a group and the words that Zoom, Teams and WhatsApp have for it, and last the title in YouTube's `snippet`. What something next to it is called, such as its board, never counts, so without a name the ID shows.
+- **When it fails,** for example because the sign-in lacks the permission, the field takes an ID and says so. The save never depends on the list.
+- **An ID that isn't listed** can be typed in the search of a list, which offers to use it. The CLI takes one too, but when it can't read the list, it refuses a text without a digit: that is likely a name.
+
+#### An ID, not a link
+
+A text that starts with `http://` or `https://` is refused where a setting takes an ID: "Board needs its ID, not a link". Saved as the ID, it would give an event that never comes. `linkProblem` says so in the form and on every save, and no service is named in it.
+
+- **A setting that takes links keeps them.** Its name says so, as Calendly's `group_uri` does, or one of the examples in the catalog is a link, as for a document of Google Docs. The second is stored as `takesLink` on the setting. A list of events from before OS-3476 has it once it's read again, after at most 5 minutes when someone opens the form. Until then such a document's link is refused.
+- **The CLI** has a short copy of the rule, so the message comes before it reads any list. Where the copy misses one, the save refuses it.
+- **Links aren't read.** Convoy took the ID out of a link for a while, first by one rule for all services and then by the known forms of 13. Each was wrong somewhere, such as a server's ID for a channel in Discord, and the list of forms would have grown with every service (OS-3476). The list and its search cover what a link was for.
+
+#### Settings that belong to another
+
+A list is on a board, and a sheet is in a spreadsheet. After a change of the board, the list's ID means nothing, or another list. `belongsTo` says what a setting belongs to:
+
+- the settings that [its list](#the-values-of-a-setting) is read with, or
+- for one without a list: another ID whose noun ends with its own, as "spreadsheet" does with "sheet". Every spreadsheet can have a sheet 0, so the old one would be a real but wrong sheet. This also finds ClickUp's space in its workspace.
+
+Only what is certain counts. An earlier rule took every required ID for the parent of one without a list, and then another file in OneDrive cleared the user whose drive it's in (OS-3476). So these stay after a change, and the person sees them in the form: an Airtable table, a ClickUp folder or list, a monday.com column and a Zoom occurrence.
+
+**The save checks it** (`resolveEventSource`). When a setting changed and one that belongs to it didn't, the save is refused with "Choose List again or leave it out, because Board changed", unless the client says that this save names it (`chosen`, which isn't stored).
+An older CLI or a tab from before can't say that, so its save is refused too. Keeping the list would watch the wrong one, and dropping it would watch more than an admin allowed.
+
+- The form empties what belongs to a setting when that changes, so the person sees it.
+- The CLI marks everything that `--set` names, when `events.list` says that this Convoy takes it (`takesChosen`). An older one refuses a field it doesn't know. `--set board=B` alone is refused while a list is set; `--set board=B --set list=Doing` or `--set list=` says what should happen to it.
 
 ### Event extras
 
@@ -1311,13 +1361,14 @@ On 31 December 2026 that left 383 events in 35 services. A connection without an
 |---|---|---|
 | `inTeam` | Only people of the team write there. Jira isn't one of them: with Jira Service Management, customers write issues and comments. Neither are Airtable, Asana, ClickUp and monday.com, where anyone with the link can fill in a public form | The outside-text warning shows |
 | `choices` | Which read lists the values of a setting, or with `field` the names that a field of the event can have. `given` names the settings that the read needs, such as the team | The admin types the ID, or the name |
+| `lists` | The tool that lists a setting's values, where its name doesn't say so, or `null` where the name suggests a wrong one | [The rule](#the-values-of-a-setting) decides |
 | `item` | Where the data has the ID of what can only happen once | Each delivery starts a thread |
 | `noItem` | Events where [the rule for an item's ID](#the-item-of-an-event) would take a wrong one | The rule decides |
 | `names` | A name for an event whose own name misleads | The name from the catalog |
-| `leftOut` | An event that is wrong in a way the catalog doesn't show | It's offered |
+| `leftOut` | An event that is wrong in a way the catalog doesn't show, or that another one repeats | It's offered |
 
-Linear has all of them but `noItem`, because Composio names its events after private teams and has a second kind that adds a webhook inside the workspace.
-OneDrive has one event left out. The other entries only say `inTeam` or `noItem`. Tests run Typeform and a made-up service, both
+Linear has all of them but `noItem` and `lists`, because Composio names its events after private teams and has a second kind that adds a webhook inside the workspace.
+OneDrive and Google Docs have one event left out each. Trello and YouTube have one entry each in `lists`. Mailchimp, Stripe, Confluence, Outlook and Google's services have `names`, such as "Contact subscribed" for Mailchimp's "Subscribe". Google Super repeats the events of Google's other services, so it has their entries too. The other entries only say `inTeam` or `noItem`. Tests run Typeform and a made-up service, both
 without an entry, through the whole path.
 
 The warning says "This automation reads what people outside your team write in Typeform, which can steer it." For an automation that only
@@ -1379,21 +1430,22 @@ an edit by a member, the run limit, archiving the project. For each difference i
   the same configuration", so another team should get its own. We haven't seen that live. If two rows ever had one trigger, its deliveries would get a 404.
 - **Off:** `DELETE /trigger_instances/manage/{id}`. A trigger that's gone already counts as off.
 - **One call at a time.** `events.begin` claims the row in `call`, and `nextStep` says what Composio has to be asked. Whatever is saved while a call runs only marks it (`again`), and Convoy looks
-  again when the call ends. So no answer can overtake a newer one. A call that never ends is given up after 11 minutes, longer than an action can run, and Convoy looks again then. After the fourth such
+  again when the call ends. So no answer can overtake a newer one. A call that never ends is given up after 11 minutes, longer than an action can run, and Convoy looks again then, with all the tries when something was saved meanwhile. After the fourth such
   call the page says that Composio didn't answer.
 - **Before each call** Convoy checks again that a running, allowed automation starts on the event and that the connection still has its team. It checks before the webhook is read, and again right before the event is turned on.
   In the same way it checks before it turns one off, so an automation that is resumed at once loses no events. A delivery that arrives before `events.sync` ran is checked in the same way.
 - **No answer.** `asked` is set before Convoy asks for an event and cleared by the answer. An answer without an ID counts as none. A row that has to go off without its ID asks once more, which gives the ID, and then deletes it.
   When the lost answer was about an event whose ID Convoy has, it turns that one off. Only if Composio doesn't know the ID anymore can there be another one, so Convoy asks then.
   A row that is turned off gets `renew`, so an event that is resumed after an unclear answer is asked for again.
-- **A refusal** is stored in `error` and shows on the automation's page. It says nothing about an earlier question without an answer, except a 404: Composio doesn't have the connection anymore, so nothing is on, and Convoy forgets the ID too. An unclear answer is tried again after 30 seconds, 5 minutes and 30 minutes.
+- **A refusal** is stored in `error`, with Composio's own reason in quotes, as one line of at most 300 characters (`whyRefused`): "This event couldn’t be turned on. Composio says: “Board not found.”"
+  It shows above the tabs of the automation's page and in `automations get`. The settings list and `automations list` say "Its event couldn't be turned on". Both read it with the automation (`eventError`, one row by index). A paused automation shows none. It says nothing about an earlier question without an answer, except a 404: Composio doesn't have the connection anymore, so nothing is on, and Convoy forgets the ID too. An unclear answer is tried again after 30 seconds, 5 minutes and 30 minutes, each up to a fifth longer, and so is "too many requests" (429), which isn't a refusal. Any save asks again, so Save works without a change while there is an error, for whoever can manage the automation. A save also starts the tries over. Every call names the save it is for (`since`), so those still waiting from before do nothing, also a first one.
   The next save, also of a new name, tries again whatever isn't done: refused, unanswered, or never asked because Convoy couldn't call.
 - **The webhook.** A Composio project has one webhook subscription, whose secret signs every delivery. Convoy creates it if there is none, and otherwise reads its secret, which Composio returns in full
   (seen on 31 December 2026). One that exists stays as it is, because another
   app may use it: each trigger carries its own address in `egress_url`. Composio uses that address: on 31 December 2026 an event reached Convoy while the webhook still had another one. If its format isn't V3, or it leaves trigger messages out, the page says so and the event stays off.
 - **A new encryption key.** The next delivery seals the secret again with it. When the old key is lost, **Replace key** on the gateway account asks for every event of that account again, which reads the secret again.
   It also turns off what is still on in projects that lost the account or their connection while the old key didn't work.
-- **Disconnecting a connection** deletes what its events delivered, one event after the other in one job (`events.purgeConnection`), and turns them off. A row has its own copy of the route, so it can stay until Composio
+- **Disconnecting a connection** deletes its stored lists and what its events delivered, one event after the other in one job (`events.purgeConnection`), and turns them off. A row has its own copy of the route, so it can stay until Composio
   confirmed that and its deliveries and counts are deleted. Saving an event automation in the project, or changing the gateway account, tries what is left again, up to 100 rows each time, first those that waited longest (`triedAt`). Disconnecting the gateway account deletes the key, so Convoy can't turn anything off at Composio anymore.
   The deliveries then get a 404. OS-3477 covers that. The confirmation before a project loses the gateway account names the automations that start on its events.
 

@@ -82,7 +82,7 @@ function CommentBody({
   onUpdate: ThreadCallbacks["onUpdate"];
   onDelete: ThreadCallbacks["onDelete"];
 }) {
-  const author = { attribution: comment.attribution, memberName: comment.authorName, memberAvatarUrl: comment.authorAvatarUrl };
+  const author = { attribution: comment.attribution, memberId: comment.authorId, memberName: comment.authorName, memberAvatarUrl: comment.authorAvatarUrl };
   const [isEditing, setIsEditing] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);

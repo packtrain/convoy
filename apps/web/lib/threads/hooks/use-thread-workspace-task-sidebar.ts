@@ -74,7 +74,7 @@ function normalizeTask(task: GetByRefsTaskResult | undefined): Task | undefined 
     cover: task.cover,
     rank: task.rank,
     parentId: task.parentId ? String(task.parentId) : null,
-    createdBy: task.createdBy ? String(task.createdBy) : undefined,
+    createdBy: task.createdBy,
     createdByName: task.createdByName ?? null,
     createdAttribution: task.createdAttribution,
     createdAt: task.createdAt,

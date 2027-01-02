@@ -1,3 +1,4 @@
+import { parentsOf } from "@convoy/integrations";
 import { v, type Infer } from "convex/values";
 
 export const credentialKind = v.union(v.literal("oauth"), v.literal("apiKey"));
@@ -37,19 +38,30 @@ const eventPrefix = "event:";
  * An event with its exact settings, as an operation: what an admin allows for an automation, next to its tools, and what Composio is asked for once
  * (docs/specs/connectors.md#who-may-use-an-event). A tool's own name never starts like this.
  */
-export const eventOperation = ({ event, settings }: { event: string; settings: { name: string; value: string | number | boolean }[] }) =>
+export const eventOperation = ({ event, settings }: { event: string; settings: { name: string; value: SettingValue }[] }) =>
   `${eventPrefix}${event}:${JSON.stringify(settings.map(({ name, value }) => [name, value]))}`;
+/** The value of an event's setting. Several texts are one value. */
+export const settingValue = v.union(v.string(), v.number(), v.boolean(), v.array(v.string()));
+export type SettingValue = Infer<typeof settingValue>;
+export const valueText = (value: SettingValue) => (Array.isArray(value) ? value.join(", ") : String(value));
 /** What a value of an event's setting is called: its name, with the ID when two have the same one. */
-export function choiceName(options: { id: string; name: string }[], value: string | number | boolean) {
-  const name = options.find(({ id }) => id === value)?.name;
+export function choiceName(options: { id: string; name: string }[], value: SettingValue) {
+  // A setting that takes a number has its ID as one.
+  const name = Array.isArray(value) ? undefined : options.find(({ id }) => id === String(value))?.name;
   return name !== undefined && options.filter((option) => option.name === name).length > 1 ? `${name} (${value})` : name;
+}
+
+/** Where the values of a setting are stored. Those of one board's lists are next to those of another board's. */
+export function choicesKey({ name, listTool }: { name: string; listTool?: Infer<typeof settingList> }, settings: Record<string, unknown>) {
+  const given = parentsOf(listTool).map((setting) => [setting, String(settings[setting] ?? "").trim()]);
+  return given.length > 0 ? `${name}:${JSON.stringify(given)}` : name;
 }
 
 /** Why an automation doesn't start on its event: no admin allowed it, the connection is gone, or it was limited to something else since. */
 export const eventBlock = v.union(v.literal("waiting"), v.literal("gone"), v.literal("resource"));
 export type EventBlock = Infer<typeof eventBlock>;
 export const isEventOperation = (operation: string) => operation.startsWith(eventPrefix);
-export function readEventOperation(operation: string): { event: string; settings: Record<string, string | number | boolean> } {
+export function readEventOperation(operation: string): { event: string; settings: Record<string, SettingValue> } {
   const [event] = operation.slice(eventPrefix.length).split(":", 1);
   return { event, settings: Object.fromEntries(JSON.parse(operation.slice(eventPrefix.length + event.length + 1))) };
 }
@@ -58,11 +70,20 @@ export function readEventOperation(operation: string): { event: string; settings
 export const toolPermission = v.union(v.literal("ask"), v.literal("always"));
 export type ToolPermission = Infer<typeof toolPermission>;
 
+/** The service's own tool that lists what a setting can be (docs/specs/connectors.md#the-values-of-a-setting). */
+export const settingList = v.object({
+  tool: v.string(), inputs: v.array(v.object({ name: v.string(), value: v.optional(v.union(v.string(), v.number())), setting: v.optional(v.string()) })),
+});
 /** One value to fill in for an event, and one event, as a gateway's catalog describes them (docs/specs/connectors.md#events). */
 export const eventSetting = v.object({
   name: v.string(), label: v.string(), description: v.string(), required: v.boolean(),
   kind: v.union(v.literal("text"), v.literal("number"), v.literal("integer"), v.literal("boolean"), v.literal("choice")),
+  // It takes several of them.
+  many: v.optional(v.literal(true)),
   options: v.array(v.string()), default: v.union(v.string(), v.null()), listed: v.boolean(),
+  // A setting without it takes a typed ID, also in a catalog stored before OS-3476.
+  listTool: v.optional(settingList),
+  takesLink: v.optional(v.literal(true)),
 });
 /** One thing that an event says, by its path in the data (docs/specs/automations.md#the-fields-of-an-event). */
 export const eventField = v.object({

@@ -225,6 +225,7 @@ export function automationProblem(automation: {
   goneList?: "create_task" | "condition";
   toolsPaused?: true;
   startBlock?: EventBlock;
+  eventError?: string;
   trigger?: { source?: unknown };
 }): string | null {
   if (automation.pauseReason === "run_limit") return `Paused after ${automation.runWindow?.count ?? "too many"} runs in an hour`;
@@ -232,6 +233,7 @@ export function automationProblem(automation: {
   if (automation.startBlock === "resource") return "Its connection lost access to what it starts on";
   if (automation.startBlock === "waiting") return "Doesn't start until an admin allows it";
   if (automation.toolsPaused && automation.trigger?.source) return "Doesn't start until an admin approves an edit";
+  if (automation.eventError) return "Its event couldn't be turned on";
   if (automation.goneList === "create_task") return missingText("list");
   if (automation.goneList === "condition") return "A List in its conditions is archived or deleted";
   const { lastRun } = automation;
