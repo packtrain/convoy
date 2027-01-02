@@ -144,7 +144,8 @@ export function readRows(answer: unknown, setting: string): Resource[] | null {
   for (let depth = 0; depth < deepest; depth++) {
     const lists = level.flatMap(({ value, ...item }) => (Array.isArray(value) ? [{ ...item, value: value as unknown[] }] : []));
     // Inside rows that could be it already, only the exact name counts, and then nothing says which of the two it is.
-    const named = lists.filter(({ key, inFound }) => key !== "" && (inFound ? isExact(key) : isNamed(key)));
+    const exact = lists.filter(({ key }) => key !== "" && isExact(key));
+    const named = exact.length > 0 ? exact : lists.filter(({ key, inFound }) => key !== "" && !inFound && isNamed(key));
     if (named.length > 0) {
       const rows = named.flatMap(({ value }) => value);
       return named.some(({ inFound }) => inFound) || (rows.length > 0 && !hasIds(rows)) ? null : toRows(rows);

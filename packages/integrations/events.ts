@@ -152,8 +152,8 @@ const looksLikeId = (part: string) => /^(\d{4,}|(?=.*\d)[\w:@.-]{20,}|(?=.*\d)(?
 const shortWords: Record<string, { noun: string; id: RegExp }> = { b: { noun: "board", id: /^\w{8}$/ }, li: { noun: "list", id: /^\d+$/ } };
 /** The same for a parameter: YouTube's "list" is a playlist. */
 const shortParameters: Record<string, string> = { list: "playlist" };
-/** Todoist puts the thing's name before its ID, which has 16 characters: "work-6Jf8VQXxpwv56VQ7". */
-const withoutName = (part: string) => part.replace(/^(?:[a-z][a-z0-9]*-)+(?=[A-Za-z0-9]{16}$)(?=.*\d)(?=.*[A-Z])/, "");
+/** Todoist puts the thing's name before its ID: "work-6Jf8VQXxpwv56VQ7". */
+const withoutName = (part: string) => part.replace(/^(?:[a-z][a-z0-9]*-)+(?=[A-Za-z0-9]{10,}$)(?=.*\d)(?=.*[A-Z])/, "");
 
 function decoded(part: string) {
   try {
@@ -168,10 +168,11 @@ function toLink(text: string) {
   if (!/^https?:\/\//i.test(text.trim()) || !URL.canParse(text.trim())) return null;
   const { hostname, pathname, searchParams } = new URL(text.trim());
   // Discord writes "channels" before the server, so its links never say which ID is the channel.
-  if (/(^|\.)discord\.com$/.test(hostname)) return { parts: [], query: [] };
+  if (/(^|\.)discord(app)?\.com\.?$/.test(hostname)) return { parts: [], query: [] };
+  const isTodoist = /(^|\.)todoist\.com$/.test(hostname);
   // Google puts "/u/1" and "/d" between the word and the ID.
   const path = pathname.replace(/\/u\/\d+(?=\/)/, "").replace(/\/d(?=\/)/, "");
-  return { parts: path.split("/").filter(Boolean).map((part) => withoutName(decoded(part))), query: [...searchParams] };
+  return { parts: path.split("/").filter(Boolean).map(decoded).map((part) => (isTodoist ? withoutName(part) : part)), query: [...searchParams] };
 }
 
 /**
@@ -193,7 +194,9 @@ export function idInLink(name: string, text: string): string | null | undefined 
   });
   const isAsked = (key: string) => joined(key) === noun || own(shortParameters, key) === noun || (joined(key) === "id" && isNoun(parts.at(-1)));
   // "board_id" says itself that an ID follows.
-  const inQuery = query.filter(([key, value]) => (joined(key) === `${noun}_id` ? /^\S+$/.test(value) : isAsked(key) && isNamedId(value)));
+  const isIdOf = (key: string, wanted: string) => isIdName(key) && nounOf(key).join("") === wanted;
+  const exact = query.filter(([key, value]) => isIdOf(key, nounOf(name).join("")) && /^\S+$/.test(value));
+  const inQuery = exact.length > 0 ? exact : query.filter(([key, value]) => (isIdOf(key, noun) ? /^\S+$/.test(value) : isAsked(key) && isNamedId(value)));
   const found = new Set([...inPath, ...inQuery.map(([, value]) => value)]);
   return found.size === 1 ? [...found][0] : null;
 }

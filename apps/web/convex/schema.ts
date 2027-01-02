@@ -223,6 +223,8 @@ export default defineSchema({
   // What can happen in one service, as the account's catalog says. Read again once a day (docs/specs/connectors.md#which-events).
   gatewayEvents: defineTable({
     gatewayAccountId: v.id("gatewayAccounts"), service: v.string(), syncedAt: v.number(), events: v.array(catalogEvent),
+    // Whether the service's tools were read too. If not, both are read again soon.
+    isWhole: v.optional(v.boolean()),
   }).index("by_gatewayAccountId_and_service", ["gatewayAccountId", "service"]),
   // The values that one setting of a connection's events can have, such as its teams, so a name on a card comes from the service.
   connectorEventChoices: defineTable({

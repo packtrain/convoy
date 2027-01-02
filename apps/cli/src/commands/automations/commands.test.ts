@@ -199,6 +199,9 @@ describe("automations commands", () => {
       connections.at(-1)!.events[0].settings.push(setting("calendar", "Calendar ID", { required: false }) as never);
       await invoke(updateAutomationCommand, { set: ["board=b1", "calendar=c2"] }, ["auto_1"]);
       expect(mutation.mock.lastCall?.[1].trigger.source.settings.at(-1)).toMatchObject({ name: "calendar", value: "c2" });
+      // Two that are called the same need their own names.
+      connections.at(-1)!.events[0].settings.push(setting("from_list_id", "Column", { required: false }) as never, setting("to_list_id", "Column", { required: false }) as never);
+      await expect(invoke(updateAutomationCommand, { set: ["column=l1"] }, ["auto_1"])).rejects.toThrow('Several settings are named "column": from_list_id, to_list_id. Use one of these.');
       warn.mockRestore();
       connections.pop();
       action.mockImplementation(answer);

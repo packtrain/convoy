@@ -3365,7 +3365,8 @@ test("an event of any connected service starts one thread, through the same code
 test("what a setting takes is listed with the service's own tool, for the board that was picked", async () => {
   const { asUser, projectId, whole, zorb, settle, offered, on, create, t } = await eventFixture();
   const id = { type: "string" };
-  const config = { type: "object", required: ["cave_id"], properties: { cave_id: { type: "integer", title: "Cave Id" }, tunnel_id: { ...id, title: "Tunnel Id" } } };
+  const usual = { type: "object", required: ["cave_id"], properties: { cave_id: { type: "integer", title: "Cave Id" }, tunnel_id: { ...id, title: "Tunnel Id" } } };
+  let config: object = usual;
   const tool = (slug: string, required: string[] = []) => ({ slug, name: slug, description: "", version: "7", tags: ["readOnlyHint"], input_parameters: { type: "object", required, properties: Object.fromEntries(required.map((name) => [name, { type: "integer" }])) } });
   const listed = [tool("ZORB_LIST_CAVES"), tool("ZORB_LIST_TUNNELS", ["idCave"])];
   let toolsFail = true;
@@ -3403,6 +3404,26 @@ test("what a setting takes is listed with the service's own tool, for the board 
   vi.setSystemTime(Date.now() + 6 * 60_000);
   expect(await listTools()).toEqual(["ZORB_LIST_CAVES", "ZORB_LIST_TUNNELS"]);
   expect(reads()).toBe(before25 + 2);
+  // A tool stays only with a setting that still works as it did.
+  vi.setSystemTime(Date.now() + 25 * 60 * 60_000);
+  toolsFail = true;
+  config = { ...usual, required: ["tunnel_id"] };
+  expect(await listTools()).toEqual([undefined, "ZORB_LIST_CAVES"]);
+  vi.setSystemTime(Date.now() + 6 * 60_000);
+  config = { ...usual, properties: { ...usual.properties, cave_id: { ...id, title: "Cave Id", enum: ["Deep", "Dry"] } } };
+  expect(await listTools()).toEqual([undefined, undefined]);
+  // Two people open it at once. The one whose read lacks the tools doesn't replace the other's, and gets that one.
+  [toolsFail, config] = [false, usual];
+  vi.setSystemTime(Date.now() + 6 * 60_000);
+  await listTools();
+  const row = async () => (await t.run((ctx) => ctx.db.query("gatewayEvents").collect())).find(({ service }) => service === "zorb")!;
+  const good = await row();
+  const bare = good.events.map((event) => ({ ...event, settings: event.settings.map(({ listTool: _listTool, ...setting }) => setting) }));
+  expect(await t.mutation(internal.integrations.events.save, { gatewayAccountId: good.gatewayAccountId, service: "zorb", events: bare, isWhole: false })).toEqual(good.events);
+  expect(await row()).toEqual(good);
+  // Stored before Convoy knew the tools, so it's read again at once and not after a day.
+  await t.run((ctx) => ctx.db.patch("gatewayEvents", good._id, { events: bare, isWhole: undefined, syncedAt: Date.now() - 60 * 60_000 }));
+  expect(await listTools()).toEqual(["ZORB_LIST_CAVES", "ZORB_LIST_TUNNELS"]);
 
   expect(await choices("cave_id")).toEqual([{ id: "1", name: "Deep" }]);
   expect(await choices("tunnel_id", { cave_id: "1" })).toEqual([{ id: "t", name: "North" }]);
@@ -3464,7 +3485,7 @@ test("what a setting takes is listed with the service's own tool, for the board 
   await asUser.mutation(connectors.disconnect, { projectId, connectionId });
   // A deleted project disconnects all of its connections at once, so none reads its lists then.
   const left = (await choicesOf()).length;
-  await settle(6000);
+  await settle(12_000);
   expect([left, await choicesOf()]).toEqual([120, []]);
 });
 
@@ -4469,6 +4490,16 @@ test("an event whose calls never end says so, and the next save asks again", asy
   await asUser.mutation(automations.update, { automationId, name: "Reply" });
   await settle();
   expect([await usage(automationId), await sources()]).toMatchObject([{ error: null }, [{ triggerId: expect.any(String) }]]);
+  // A save during such a call gets all of its own tries after it.
+  await t.run((ctx) => ctx.db.patch("connectorEventSources", sourceId, { triggerId: undefined }));
+  await t.mutation(internal.integrations.events.begin, { sourceId, attempt: 2 });
+  await asUser.mutation(automations.update, { automationId, name: "Answer" });
+  altered((path) => path.endsWith("/upsert") && Response.json({}, { status: 429 }));
+  await settle(11 * 60_000 + 10_000);
+  expect((await usage(automationId))?.error).toBeNull();
+  altered(() => null);
+  await settle(60_000);
+  expect([await usage(automationId), await sources()]).toMatchObject([{ error: null }, [{ triggerId: expect.any(String) }]]);
 });
 
 // Closest: the first test above, where Composio always answers. Here it doesn't, or answers too late.
@@ -4497,7 +4528,7 @@ test("what Composio has on ends up as the automations need it, whatever fails on
   await settle();
   expect([busy.mock.calls.filter(([url]) => String(url).endsWith("/upsert")).length, (await usage(automationId))?.error, (await sources())[0].asked]).toEqual([1, null, undefined]);
   await settle(45 * 60_000);
-  expect((await usage(automationId))?.error).toBe("This event isn’t on yet, because Composio got too many requests. Save the automation again later. Composio says: “Slow down”");
+  expect((await usage(automationId))?.error).toBe("This event isn’t on yet, because Composio got too many requests. Saving the automation again later asks once more. Composio says: “Slow down”");
   // A save starts the retries over, and the ones from before it don't count anymore.
   const again = async () => asUser.mutation(automations.update, { automationId, trigger, review: await reviewOf(automationId) });
   const more = failing(429);

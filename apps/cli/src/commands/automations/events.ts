@@ -64,9 +64,10 @@ export async function describeEvent(client: ConvoyClient, target: Target, { slug
 }
 
 const findSetting = (event: CatalogEvent, wanted: string): Setting => {
-  const find = (toName: (setting: Setting) => string) => event.settings.find((setting) => same(wanted, toName(setting)));
+  const find = (toName: (setting: Setting) => string) => event.settings.filter((setting) => same(wanted, toName(setting)));
   // "Calendar" was "Calendar ID" before.
-  const setting = find(({ name }) => name) ?? find(({ label }) => label) ?? find(({ label }) => `${label} ID`);
+  const [setting, ...others] = [find(({ name }) => name), find(({ label }) => label), find(({ label }) => `${label} ID`)].find((found) => found.length > 0) ?? [];
+  if (others.length > 0) throw new Error(`Several settings are named "${wanted}": ${[setting!, ...others].map(({ name }) => name).join(", ")}. Use one of these.`);
   if (!setting) throw new Error(`"${event.name}" has no setting "${wanted}". It has: ${event.settings.map(({ name }) => name).join(", ") || "none"}.`);
   return setting;
 };

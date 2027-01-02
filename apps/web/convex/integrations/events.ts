@@ -1,4 +1,4 @@
-import { eventItem, GatewayError, idInLink, readData, readsOutsiders, type CatalogEvent, type GatewayFailure } from "@convoy/integrations";
+import { eventItem, GatewayError, idInLink, parentsOf, readData, readsOutsiders, type CatalogEvent, type GatewayFailure } from "@convoy/integrations";
 import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -43,8 +43,9 @@ import { connectionEvents, gatewayKey, toServiceName, type ConnectionEvents } fr
 // The events of a connection that start automations (docs/specs/connectors.md#events).
 
 const dayMs = 24 * 60 * 60_000;
-/** How soon the events are read again when the service's tools couldn't be. */
+/** How soon the events are read again when the service's tools weren't. */
 const soonMs = 5 * 60_000;
+const isFresh = ({ syncedAt, isWhole }: Pick<Doc<"gatewayEvents">, "syncedAt" | "isWhole">) => Date.now() - syncedAt < (isWhole ? dayMs : soonMs);
 const gatewayAccountId = v.id("gatewayAccounts");
 const sourceId = v.id("connectorEventSources");
 const target = { projectId: v.id("projects"), apiKey: v.optional(v.string()) };
@@ -57,7 +58,7 @@ export const stored = internalQuery({
   args: target,
   returns: v.object({
     connections: v.array(working),
-    lists: v.array(v.object({ list: v.string(), slug: v.string(), name: v.string(), key: gatewayKey, stored: v.union(v.object({ syncedAt: v.number(), events }), v.null()) })),
+    lists: v.array(v.object({ list: v.string(), slug: v.string(), name: v.string(), key: gatewayKey, stored: v.union(v.object({ isFresh: v.boolean(), events }), v.null()) })),
   }),
   handler: async (ctx, args) => {
     const { project } = await authorizeChange(ctx, args);
@@ -72,7 +73,7 @@ export const stored = internalQuery({
       connections: found.flat().map(({ row, list }) => ({ connectionId: row._id, name: row.name, provider: row.provider, service: toServiceName(row), outsiders: readsOutsiders(row.provider), limited: !row.access, list })),
       lists: await Promise.all([...lists].map(async ([list, { row, account }]) => {
         const saved = await getGatewayEvents(ctx, account._id, row.provider);
-        return { list, slug: row.provider, name: toServiceName(row), key: toGatewayKey(account), stored: saved && { syncedAt: saved.syncedAt, events: saved.events } };
+        return { list, slug: row.provider, name: toServiceName(row), key: toGatewayKey(account), stored: saved && { isFresh: isFresh(saved), events: saved.events } };
       })),
     };
   },
@@ -85,13 +86,11 @@ export const list = action({
   handler: async (ctx, args): Promise<ConnectionEvents[]> => {
     const { connections, lists } = await ctx.runQuery(internal.integrations.events.stored, args);
     const found = new Map<string, CatalogEvent[] | null>(await Promise.all(lists.map(async ({ list, slug, name, key, stored }) => {
-      if (stored && Date.now() - stored.syncedAt < dayMs) return [list, stored.events] as const;
+      if (stored?.isFresh) return [list, stored.events] as const;
       try {
-        const { events: read, isWhole } = await withComposio(ctx, key, (client) => client.events({ slug, name }));
-        const fresh = isWhole || !stored ? read : withToolsOf(stored.events, read);
-        if (stored) warnOfOtherTools(slug, stored.events, fresh);
-        await ctx.runMutation(internal.integrations.events.save, { gatewayAccountId: key.gatewayAccountId, service: slug, events: fresh, ...(!isWhole && { again: true as const }) });
-        return [list, fresh] as const;
+        const read = await withComposio(ctx, key, (client) => client.events({ slug, name }));
+        const saved: CatalogEvent[] = await ctx.runMutation(internal.integrations.events.save, { gatewayAccountId: key.gatewayAccountId, service: slug, ...read });
+        return [list, saved] as const;
       } catch (error) {
         console.error("Reading a service's events failed", slug, error);
         return [list, stored?.events ?? null] as const;
@@ -107,34 +106,46 @@ export const list = action({
   },
 });
 
-const listToolsOf = (events: CatalogEvent[]) => new Map(events.flatMap(({ slug, settings }) => settings.map(({ name, listTool }) => [`${slug} ${name}`, listTool] as const)));
+const settingsOf = (events: CatalogEvent[]) => new Map(events.flatMap(({ slug, settings }) => settings.map((setting) => [`${slug} ${setting.name}`, setting] as const)));
 
-/** The events as they are now, with what listed their settings `before`: the service's tools couldn't be read. */
+/** The events as they are now, with what listed their settings `before`: the service's tools couldn't be read. Only where the setting and those it needs are as they were. */
 function withToolsOf(before: CatalogEvent[], now: CatalogEvent[]): CatalogEvent[] {
-  const known = listToolsOf(before);
-  return now.map((event) => ({ ...event, settings: event.settings.map((setting) => {
-    const listTool = known.get(`${event.slug} ${setting.name}`);
-    return listTool ? { ...setting, listTool } : setting;
-  }) }));
+  const known = settingsOf(before);
+  return now.map((event) => {
+    const isSame = ({ name, kind, many, listed }: CatalogEvent["settings"][number]) => {
+      const old = known.get(`${event.slug} ${name}`);
+      return old?.kind === kind && old.many === many && old.listed === listed;
+    };
+    const canGive = (parent: string) => event.settings.some((setting) => setting.name === parent && setting.required && isSame(setting));
+    return { ...event, settings: event.settings.map((setting) => {
+      const listTool = isSame(setting) ? known.get(`${event.slug} ${setting.name}`)?.listTool : undefined;
+      return listTool && parentsOf(listTool).every(canGive) ? { ...setting, listTool } : setting;
+    }) };
+  });
 }
 
 /** Nobody notices when a setting lists other things than yesterday, so the log says it. */
 function warnOfOtherTools(service: string, before: CatalogEvent[], now: CatalogEvent[]) {
-  const known = listToolsOf(before);
-  for (const [setting, listTool] of listToolsOf(now)) {
-    const old = known.get(setting)?.tool;
+  const known = settingsOf(before);
+  for (const [setting, { listTool }] of settingsOf(now)) {
+    const old = known.get(setting)?.listTool?.tool;
     if (old && old !== listTool?.tool) console.warn("A setting is listed by another tool now", service, setting, old, listTool?.tool ?? "none");
   }
 }
 
+/** Keeps what was read, and returns the events that count now. `isWhole` is false when the service's tools couldn't be read. */
 export const save = internalMutation({
-  args: { gatewayAccountId, service: v.string(), events, again: v.optional(v.literal(true)) },
-  returns: v.null(),
-  handler: async (ctx, { again, ...args }) => {
-    const syncedAt = again ? Date.now() - dayMs + soonMs : Date.now();
+  args: { gatewayAccountId, service: v.string(), events, isWhole: v.boolean() },
+  returns: events,
+  handler: async (ctx, { events: read, isWhole, ...args }) => {
+    const before = await getGatewayEvents(ctx, args.gatewayAccountId, args.service);
+    // Someone else's read got everything in the meantime.
+    if (!isWhole && before?.isWhole && isFresh(before)) return before.events;
+    const now = isWhole || !before ? read : withToolsOf(before.events, read);
+    if (before) warnOfOtherTools(args.service, before.events, now);
     // Disconnected in the meantime: nothing would ever delete the row.
-    if ((await getGatewayAccount(ctx, args.gatewayAccountId))?.sealed) await saveGatewayEvents(ctx, { ...args, syncedAt });
-    return null;
+    if ((await getGatewayAccount(ctx, args.gatewayAccountId))?.sealed) await saveGatewayEvents(ctx, { ...args, events: now, isWhole, syncedAt: Date.now() });
+    return now;
   },
 });
 
@@ -388,6 +399,11 @@ export const begin = internalMutation({
   handler: async (ctx, { attempt, lost, since, ...args }) => {
     const source = await getEventSource(ctx, args.sourceId);
     if (!source || (since !== undefined && since !== triedAt(source)) || (lost === undefined ? source.call && source.call.until > Date.now() : source.call?.until !== lost)) return null;
+    // What was saved during a call that never ended gets all of its own tries.
+    if (lost !== undefined && source.call?.again) {
+      await endCall(ctx, source, {});
+      return null;
+    }
     const { route, wanted, triggerId, operation, provider } = source;
     const account = await getGatewayAccount(ctx, route.gatewayAccountId);
     const isGone = !(await getConnection(ctx, source.connectionId));

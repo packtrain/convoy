@@ -749,6 +749,9 @@ test("the values of a setting are the list that its name says, or the only one, 
   // The list with the setting's name decides, also when its rows can't be read or are inside others. Then nothing else counts.
   assert.deepEqual(names({ items: [{ id: "b1", name: "Roadmap", groups: [{ id: "g1", title: "Top" }] }] }, "group_id"), null);
   assert.deepEqual(names({ groups: [{ group_id: "g1" }], members: [{ id: "u1", name: "Sam" }] }, "group_id"), null);
+  // The same name comes before one that ends like it.
+  assert.deepEqual(names({ groups: [{ group_id: "g1" }], userGroups: [{ id: "ug1", name: "Admins" }] }, "group_id"), null);
+  assert.deepEqual(names({ userGroups: [{ id: "ug1", name: "Admins" }], groups: [{ id: "g1", name: "Top" }] }, "group_id"), [["g1", "Top"]]);
   // The setting's own kind of ID first, in whichever order the service has them.
   assert.deepEqual(names([{ uri: "zorb:1", gid: "g1", id: "1", name: "One" }]), [["1", "One"]]);
   assert.deepEqual(names([{ uri: "zorb:1", id: "1", gid: "g1", name: "One" }], "orb_gid"), [["g1", "One"]]);
@@ -1045,9 +1048,16 @@ test("the ID in a service's link is the one after the word for what the setting 
     // Discord writes the server after "channels".
     ["channel_id", "https://discord.com/channels/123456789012345678", null],
     ["channel_id", "https://canary.discord.com/channels/123456789012345678/", null],
+    ["channel_id", "https://discordapp.com/channels/123456789012345678", null],
+    ["channel_id", "https://discord.com./channels/123456789012345678", null],
     // Only Todoist puts the name before the ID. A dash can also belong to the ID.
     ["folder_id", "https://drive.google.com/drive/folders/abc-DEF0123456789xYzAAdsj1W9tu02B", "abc-DEF0123456789xYzAAdsj1W9tu02B"],
-    // A parameter counts by its whole name, and then whatever its value looks like.
+    ["folder_id", "https://drive.google.com/drive/folders/abcdefghijklmnop-6Jf8VQXxpwv56VQ7", "abcdefghijklmnop-6Jf8VQXxpwv56VQ7"],
+    // A parameter counts by its whole name, and then whatever its value looks like. The setting's own name comes first.
+    ["from_list_id", "https://zorb.test/home?from_list_id=12345&list_id=67890", "12345"],
+    ["from_list_id", "https://zorb.test/lists/5555?from_list_id=12345", null],
+    ["from_list_id", "https://zorb.test/home?list_id=67890", "67890"],
+    ["project_gid", "https://zorb.test/home?project_gid=12345678", "12345678"],
     ["workspace_id", "https://app.clickup.com/12345678/home?space=87654321", null],
     ["board_id", "https://trello.com/b/TsEwXyZa/plan?board_id=AbCdEfGh", null],
     ["board_id", "https://zorb.test/home?board_id=AbCdEfGh", "AbCdEfGh"],
