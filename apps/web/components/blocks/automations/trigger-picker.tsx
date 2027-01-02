@@ -71,6 +71,7 @@ export function TriggerPicker({ id, kind, source, events, connection: savedName,
     const words = query.trim().split(/\s+/);
     return words.map((_, index) => words.slice(index).join(" ")).find((text) => matching(row, text.toLowerCase(), "").length === matching(row).length) ?? "";
   };
+  const from = visibleName(current?.name ?? savedName ?? source?.service ?? "");
   return (
     <SheetPopover
       open={open}
@@ -84,10 +85,11 @@ export function TriggerPicker({ id, kind, source, events, connection: savedName,
       contentClassName="w-(--radix-popover-trigger-width) min-w-64 gap-0 p-0"
       trigger={
         <Button id={id} type="button" variant="outline" disabled={disabled} className="w-full justify-between gap-1.5 font-normal">
-          <span className="flex min-w-0 items-center gap-2">
+          {/* The connection's name gets what the event's leaves over, so a long one never cuts it. */}
+          <span className="flex min-w-0 flex-1 items-center gap-2 text-left" title={source && `${visibleName(source.name)} · ${from}`}>
             <TriggerIcon trigger={{ kind, source }} />
             <span className="truncate">{source ? visibleName(source.name) : TRIGGER_CATALOG[kind].label}</span>
-            {source ? <span className="truncate text-muted-foreground">{visibleName(current?.name ?? savedName ?? source.service)}</span> : null}
+            {source ? <span className="min-w-0 flex-1 truncate text-muted-foreground">{from}</span> : null}
           </span>
           <ChevronDown className="size-4 shrink-0 opacity-50" />
         </Button>
@@ -160,8 +162,9 @@ export function TriggerPicker({ id, kind, source, events, connection: savedName,
                     {connections?.map((row) => (
                       <SearchablePickerItem key={row.connectionId} onClick={() => go(row.connectionId)}>
                         <ServiceIcon provider={row.provider} name={row.service} className="size-4" />
-                        <span className="truncate">{visibleName(row.name)}</span>
-                        <span className="ml-auto truncate text-muted-foreground">{row.connectionId === source?.connectionId ? visibleName(source.name) : null}</span>
+                        {/* This row is for the connection, so it keeps a part of its name next to the longest event. */}
+                        <span className="min-w-20 flex-1 truncate" title={visibleName(row.name)}>{visibleName(row.name)}</span>
+                        {row.connectionId === source?.connectionId ? <span className="truncate text-muted-foreground" title={visibleName(source.name)}>{visibleName(source.name)}</span> : null}
                         <ChevronRight className="text-muted-foreground" />
                       </SearchablePickerItem>
                     ))}

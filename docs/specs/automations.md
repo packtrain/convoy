@@ -1738,6 +1738,8 @@ The list:
   shows 4 matches, and "More in Linear" opens it with the same search. The connection's name matches too, so "linear" finds its events. That name is left out of the search inside the connection.
 - On a phone both levels are in the bottom drawer, which scrolls as a whole. The row that goes back stays in sight.
 - Connections show with the **Connections preview** on, and also on an Automation that starts on an event already.
+- **The field** shows the event's name and then the connection's. Only the connection's name is cut, unless the event's alone is too wide. In the list of connections the event's name
+  also comes first, but the connection keeps at least 80 px, as its row is for picking it. Both names show in full on hover.
 
 **Under the picker**, the [outside-text warning](connectors.md#event-extras) appears when it applies. Its wording follows the Action.
 The number of [events this month](connectors.md#what-events-cost) shows once the event was asked for.
